@@ -1119,6 +1119,15 @@ test('alert rows show the assignees as photos (names on hover, at most three), t
   assert.ok(dashboardPeople({ alerts: { data: { alerts: [a] } } }).has('Dan Example'));
 });
 
+test('toasts carry an icon for their kind, a close button and a countdown that pauses on hover', () => {
+  const script = dashboardScript('/dashboard');
+  assert.match(script, /function toast\(t,kind\)/);
+  for (const k of ['ok', 'bad', 'warn', 'info']) assert.ok(DASHBOARD_CSS.includes(`.toast-${k}{`), k);
+  assert.match(script, /class="tx" aria-label="Dismiss"/);
+  assert.match(script, /mouseenter[\s\S]*?paused/);
+  assert.match(script, /toast\(r\.text,r\.status==='moved'\?'ok':'bad'\)/);
+});
+
 test('confirmations are the dashboard\'s own dialog, and All Quiet resolves where OpsGenie closes', () => {
   const ctx = { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC' };
   const script = dashboardScript('/dashboard');

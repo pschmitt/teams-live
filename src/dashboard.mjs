@@ -540,6 +540,13 @@ export function helpdeskSection(state, ctx) {
 
 const PRIORITY_ORDER = { P1: 1, P2: 2, P3: 3, P4: 4, P5: 5 };
 
+/** "ACK'd by Name" where the ACK button was, for an alert somebody acknowledged (without a name when it is not known). */
+function ackedBy(a) {
+  if (!a.acknowledged || String(a.status || 'open') === 'closed') return '';
+  const text = a.acknowledgedBy ? `ACK'd by ${a.acknowledgedBy}` : "ACK'd";
+  return `<span class="aack" title="${escapeHtml(text)}">${ICONS.check}<span>${escapeHtml(text)}</span></span>`;
+}
+
 /** The labels of an alert (All Quiet: its own and its integration's, like "edge") as chips under its title; they wrap. */
 function alertLabels(a) {
   const labels = (Array.isArray(a.labels) ? a.labels : []).map(String).filter(Boolean);
@@ -556,10 +563,10 @@ export function alertsSection(state, ctx) {
     const url = webLink(a.url);
     const prio = /^P[1-5]$/.test(a.priority) ? a.priority : 'P?';
     const msg = escapeHtml(a.message || 'Alert');
-    const acked = a.acknowledged ? ' · acknowledged' : '';
+    const acked = a.acknowledged && !a.acknowledgedBy ? ' · acknowledged' : '';
     const open = /^[A-Za-z0-9-]{1,80}$/.test(String(a.id || '')) ? ` data-alert="${escapeHtml(a.id)}" role="button" tabindex="0" aria-label="${escapeHtml(`${prio} alert: ${a.message || ''}`)}"` : '';
     const sel = open ? `<label class="mrsel" title="Select (Shift+click: a range)"><input type="checkbox" data-asel="${escapeHtml(a.id)}" aria-label="${escapeHtml(`Select alert ${a.tinyId || a.id}`)}"></label>` : '<span></span>';
-    return `<li class="al${a.acknowledged ? ' acked' : ''}" data-key="${escapeHtml(a.tinyId || a.id || a.message || '')}"${open}>${sel}<span class="prio prio-${prio.toLowerCase()}">${prio}</span><div><b>${msg}</b><small>${escapeHtml(a.queue || '')}${a.count > 1 ? ` · ${escapeHtml(a.count)}×` : ''} · ${escapeHtml(ago(a.createdAt, ctx.now))}${acked}</small>${alertLabels(a)}</div>${alertActions(a, { close: false }) || '<span></span>'}</li>`;
+    return `<li class="al${a.acknowledged ? ' acked' : ''}"${a.provider === 'allquiet' ? ' data-prov="allquiet"' : ''} data-key="${escapeHtml(a.tinyId || a.id || a.message || '')}"${open}>${sel}<span class="prio prio-${prio.toLowerCase()}">${prio}</span><div><b>${msg}</b><small>${escapeHtml(a.queue || '')}${a.count > 1 ? ` · ${escapeHtml(a.count)}×` : ''} · ${escapeHtml(ago(a.createdAt, ctx.now))}${acked}</small>${alertLabels(a)}</div>${alertActions(a, { close: false }) || ackedBy(a) || '<span></span>'}</li>`;
   });
   const more = alerts.length > 12 ? `<li class="none">${alerts.length - 12} more in the alerting tool</li>` : '';
   const alertBar = '<div class="mrbulk" data-abulk hidden><b data-abulk-n></b><span class="sp"></span><button type="button" class="btn btn-secondary btn-sm" data-abulk="acknowledge" title="Acknowledge">' + ICONS.check + 'ACK</button><button type="button" class="btn btn-secondary btn-sm" data-abulk="close">' + ICONS.cross + 'Close</button><button type="button" class="btn btn-secondary btn-sm" data-abulk-clear>Clear</button></div>';
@@ -1419,7 +1426,7 @@ export function alertDetail(a, ctx) {
     '<div class="dmeta">' +
     facts([
       ['Priority', `<span class="prio prio-${prio.toLowerCase()}">${prio}</span>`],
-      ['Status', `<span class="appr-line"><span>${escapeHtml(`${a.status || 'open'}${a.acknowledged ? ', acknowledged' : ''}${a.snoozed ? ', snoozed' : ''}`)}</span>${alertActions(a)}</span>`],
+      ['Status', `<span class="appr-line"><span>${escapeHtml(`${a.status || 'open'}${a.acknowledged ? `, acknowledged${a.acknowledgedBy ? ` by ${a.acknowledgedBy}` : ''}` : ''}${a.snoozed ? ', snoozed' : ''}`)}</span>${alertActions(a)}</span>`],
       ['Owner', escapeHtml(a.owner || '')],
       ['Count', a.count > 1 ? escapeHtml(`${a.count}×`) : ''],
       ['Source', linkify(a.source || '')],
@@ -1427,7 +1434,7 @@ export function alertDetail(a, ctx) {
       ['Created', escapeHtml(when(a.createdAt, ctx))],
       ['Last seen', escapeHtml(when(a.lastOccurredAt || a.updatedAt, ctx))],
       ['Tags', (a.tags || []).slice(0, 30).map((t) => `<span class="lbl">${escapeHtml(t)}</span>`).join(' ')],
-      openRow(url, `Open in ${a.providerLabel || 'OpsGenie'}`, 'opsgenie'),
+      openRow(url, `Open in ${a.providerLabel || 'OpsGenie'}`, a.provider === 'allquiet' ? 'allquiet' : 'opsgenie'),
     ]) +
     '</div>' +
     (a.description ? `<div class="dtext">${linkify(clip(a.description, 4000))}</div>` : '') +
@@ -1658,7 +1665,7 @@ export function dashboardBody({ data, ctx, csrf, filter, updated, pushKey = '' }
     `<div class="layout" data-layout data-default="${escapeHtml(JSON.stringify(DEFAULT_LAYOUT))}">${layout}</div><dialog class="set-dlg" data-settings-dlg aria-labelledby="h-settings"><button type="button" class="tool set-close" data-settings-close aria-label="Close the settings" title="Close">${ICONS.close}</button>${settingsSection(ctx.keyLinks)}</dialog></div>` +
     `<nav class="tabbar" aria-label="Dashboard sections">${nav(true)}</nav>` +
     `<div hidden data-sec-body="people">${s.people}</div>` +
-    `<div class="palette" data-palette hidden><div class="pal-bg" data-pal-close></div><div class="pal-box" role="dialog" aria-modal="true" aria-label="Search and commands"><div class="pal-top">${ICONS.search}<input class="pal-in" data-pal-in type="text" placeholder="Search merge requests, tickets, alerts and people, or type a command (whereis, mrs, alerts, sprint, go)" autocomplete="off" spellcheck="false" aria-controls="pal-list"></div><ul class="pal-list" id="pal-list" data-pal-list role="listbox"></ul><div hidden data-pal-icons>${['gitlab', 'jira', 'opsgenie'].map((k) => `<img data-ico="${k}" src="${escapeHtml(SERVICE_ICONS[k])}" width="16" height="16" alt="">`).join('')}${['overview', 'mrs', 'sprint', 'alerts', 'meetings', 'bolt', 'refresh', 'edit', 'collapse', 'hide', 'undo', 'settings', 'bell', 'person'].map((k) => `<span data-ico="${k}">${ICONS[k]}</span>`).join('')}</div><div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div></div></div>` +
+    `<div class="palette" data-palette hidden><div class="pal-bg" data-pal-close></div><div class="pal-box" role="dialog" aria-modal="true" aria-label="Search and commands"><div class="pal-top">${ICONS.search}<input class="pal-in" data-pal-in type="text" placeholder="Search merge requests, tickets, alerts and people, or type a command (whereis, mrs, alerts, sprint, go)" autocomplete="off" spellcheck="false" aria-controls="pal-list"></div><ul class="pal-list" id="pal-list" data-pal-list role="listbox"></ul><div hidden data-pal-icons>${['gitlab', 'jira', 'opsgenie', 'allquiet'].map((k) => `<img data-ico="${k}" src="${escapeHtml(SERVICE_ICONS[k])}" width="16" height="16" alt="">`).join('')}${['overview', 'mrs', 'sprint', 'alerts', 'meetings', 'bolt', 'refresh', 'edit', 'collapse', 'hide', 'undo', 'settings', 'bell', 'person'].map((k) => `<span data-ico="${k}">${ICONS[k]}</span>`).join('')}</div><div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div></div></div>` +
     `<div class="drawer" data-drawer hidden><div class="drawer-bg" data-drawer-close></div><aside class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-title"><div class="drawer-grip" data-drawer-grip role="separator" aria-orientation="vertical" aria-label="Resize the details panel" tabindex="0" title="Drag to resize, double-click to reset"></div><header><h2 id="drawer-title"></h2><button type="button" class="tool" data-drawer-mode aria-label="Show as dialog" title="Show as dialog">${ICONS.todialog}${ICONS.tosidebar}</button><button type="button" class="tool" data-drawer-close aria-label="Close">${ICONS.close}</button></header><div class="drawer-body" data-drawer-body></div></aside></div>` +
     `<input type="hidden" id="dash-csrf" value="${escapeHtml(csrf)}"><div class="toasts" id="toasts" role="status" aria-live="polite"></div></div>`
   );
@@ -1805,6 +1812,7 @@ export const DASHBOARD_CSS = [
   '.dtext.rich{white-space:normal;max-height:none;overflow:visible}.rich>:first-child{margin-top:0}.rich>:last-child{margin-bottom:0}.rich p{margin:.5rem 0}.rich h3,.rich h4,.rich h5,.rich h6{margin:1rem 0 .35rem;font-size:.92rem;font-weight:700}.rich h3{font-size:1rem}.rich ul,.rich ol{margin:.35rem 0;padding-left:1.3rem}.rich li{margin:.15rem 0}',
   '.rich code{font:.85em var(--mono);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 .25rem}.rich pre{font:.8rem/1.45 var(--mono);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.6rem .75rem;overflow:auto;white-space:pre}.rich blockquote{margin:.5rem 0;padding:.1rem .75rem;border-left:3px solid var(--line-strong);color:var(--muted)}',
   '.rich .tbl{overflow-x:auto}.rich table{border-collapse:collapse;font-size:.82rem;margin:.5rem 0}.rich th,.rich td{border:1px solid var(--line);padding:.25rem .5rem;text-align:left;vertical-align:top}.rich th{background:var(--panel)}.rich a{overflow-wrap:anywhere}',
+  '.aack{display:inline-flex;align-items:center;gap:.3rem;justify-self:end;max-width:9.5rem;font-size:.75rem;line-height:1.2;color:var(--muted);text-align:right}.aack svg{flex:none;width:14px;height:14px}.aack span{min-width:0;overflow-wrap:anywhere}',
   '.albl{display:flex;flex-wrap:wrap;gap:.2rem;margin-top:.2rem}.albl .lbl{margin:0}.lbl{display:inline-block;font-size:.75rem;background:var(--subtle);border:1px solid var(--line);border-radius:999px;padding:0 .5rem;margin:0 .2rem .2rem 0}.drawer .sk{height:12px;border-radius:4px;background:var(--subtle);margin:.6rem 0}',
   '.settled *{animation:none}.settled .tl-new{animation:tl-new 1.6s var(--ease)}.tl-new{animation:tl-new 1.6s var(--ease)}@keyframes tl-new{0%,30%{background:var(--run-bg)}100%{background:transparent}}',
   '.btn-sm{padding:.2rem .6rem;font-size:.82rem;width:auto}.btn-sm .di{width:14px;height:14px}.btn-sm[data-busy]::before{content:"";width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:tl-spin .7s linear infinite}.btn-sm[data-busy] .di{display:none}',
@@ -2046,7 +2054,7 @@ it.push({g:'Actions',i:'refresh',t:'Refresh now',run:function(){refresh()}});it.
 d.querySelectorAll('.mrrow[data-mr]').forEach(function(r){var t=r.querySelector('.tt');it.push({g:'Merge requests',i:r.classList.contains('mrrow-github')?'mrs':'gitlab',t:t?t.textContent:'',s:r.getAttribute('data-mr'),run:function(){openDetail(r)}})});
 d.querySelectorAll('.tk[data-issue]').forEach(function(r){var t=r.querySelector('.sum');it.push({g:'Sprint tickets',i:'jira',t:t?t.textContent:'',s:r.getAttribute('data-issue'),run:function(){openDetail(r)}})});
 d.querySelectorAll('.hd[data-issue]').forEach(function(r){var t=r.querySelector('.sum');it.push({g:'Helpdesk tickets',i:'jira',t:t?t.textContent:'',s:r.getAttribute('data-issue'),run:function(){openDetail(r)}})});
-d.querySelectorAll('.al[data-alert]').forEach(function(r){var t=r.querySelector('b');it.push({g:'Alerts',i:'opsgenie',t:t?t.textContent:'',s:(r.querySelector('.prio')||{}).textContent||'',run:function(){openDetail(r)}})});
+d.querySelectorAll('.al[data-alert]').forEach(function(r){var t=r.querySelector('b');it.push({g:'Alerts',i:r.getAttribute('data-prov')||'opsgenie',t:t?t.textContent:'',s:(r.querySelector('.prio')||{}).textContent||'',run:function(){openDetail(r)}})});
 document.querySelectorAll('[data-sec-body="people"] [data-pp]').forEach(function(r){var n=r.getAttribute('data-pp');it.push({g:'People',i:'person',t:n,s:r.getAttribute('data-where')||'',away:r.getAttribute('data-away')==='1',run:function(){var b=document.createElement('button');b.setAttribute('data-person',n);openDetail(b)}})});return it}
 var PCMD={whereis:['People'],where:['People'],who:['People'],people:['People'],mrs:['Merge requests'],mr:['Merge requests'],alerts:['Alerts'],alert:['Alerts'],sprint:['Sprint tickets','Helpdesk tickets'],tickets:['Sprint tickets','Helpdesk tickets'],helpdesk:['Helpdesk tickets'],go:['Go to']};
 function palRender(){var q=pin.value.toLowerCase().split(' ').filter(Boolean),w0=q.length?(q[0].charAt(0)==='/'?q[0].slice(1):q[0]):'',only=null;if(Object.prototype.hasOwnProperty.call(PCMD,w0)){only=PCMD[w0];q=q.slice(1)}pshow=pall.filter(function(i){if(only&&only.indexOf(i.g)<0)return false;var h=(only?i.t+' '+(i.s||''):i.t+' '+(i.s||'')+' '+i.g).toLowerCase();return q.every(function(w){return h.indexOf(w)>=0})});if(only&&only[0]==='People')pshow.sort(function(a,b){return (b.away?1:0)-(a.away?1:0)});pshow=pshow.slice(0,only?300:80);if(psel>=pshow.length)psel=Math.max(0,pshow.length-1);plist.textContent='';var g=null;if(!pshow.length){var n=document.createElement('li');n.className='none';n.textContent='Nothing matches.';plist.appendChild(n);return}pshow.forEach(function(i,k){if(i.g!==g){g=i.g;var h=document.createElement('li');h.className='grp';h.textContent=g;h.setAttribute('role','presentation');plist.appendChild(h)}var li=document.createElement('li');li.className='it';li.setAttribute('role','option');li.setAttribute('data-k',String(k));li.setAttribute('aria-selected',String(k===psel));var ic=i.i&&pal.querySelector('[data-pal-icons] [data-ico="'+i.i+'"]');if(ic){var c=ic.cloneNode(true);c.removeAttribute('data-ico');c.className='ico';li.appendChild(c)}var t=document.createElement('span');t.className='t';t.textContent=i.t;li.appendChild(t);if(i.s){var s2=document.createElement('span');s2.className='s';s2.textContent=i.s;li.appendChild(s2)}plist.appendChild(li)})}

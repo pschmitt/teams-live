@@ -40,6 +40,24 @@ function latestEvent(incident) {
   return best?.e || null;
 }
 
+/**
+ * Who acknowledged an incident: the user of its latest "Investigated" event. An acknowledgement made from the
+ * teams-live dashboard is recorded under the token's owner, so there the visitor named in the message wins.
+ */
+function acknowledgedByOf(incident) {
+  const events = Array.isArray(incident.events) ? incident.events : [];
+  let best = null;
+  let bestT = -1;
+  for (const e of events) {
+    if (e?.modification?.intent !== 'Investigated') continue;
+    const t = Date.parse(e.modification.timestamp || '') || 0;
+    if (t >= bestT) { best = e; bestT = t; }
+  }
+  if (!best) return '';
+  const viaDashboard = /^Acknowledged by (.+?) \(teams-live dashboard\)/.exec(String(best.message || ''));
+  return viaDashboard?.[1] || best.modification.user?.displayName || best.modification.user?.email || '';
+}
+
 /** An All Quiet incident as the alert the rest of the bot knows. */
 export function incidentToAlert(incident, { queue = '', url = '', integrationLabels = [] } = {}) {
   const last = latestEvent(incident);
@@ -58,6 +76,7 @@ export function incidentToAlert(incident, { queue = '', url = '', integrationLab
     priority: SEVERITY_PRIORITY[severity] || 'P3',
     status,
     acknowledged: status === 'open' && incident.unattended === false,
+    acknowledgedBy: status === 'open' && incident.unattended === false ? acknowledgedByOf(incident) : '',
     snoozed: Boolean(snoozedUntil && Date.parse(snoozedUntil) > Date.now()),
     owner,
     source: String(incident.integration?.displayName || ''),
@@ -241,7 +260,9 @@ export class AllQuietClient {
       const current = await this.getAlert(identifier).catch(() => null);
       intent = current?.allowedIntents?.find((i) => /investigat|acknowledg/i.test(i)) || 'Investigating';
     }
-    const message = [note, user ? `by ${user} (teams-live dashboard)` : 'teams-live dashboard'].filter(Boolean).join(' ').slice(0, 1900);
+    const verb = action === 'close' ? 'Closed' : 'Acknowledged';
+    // With a name, the message is the one line the acknowledged-by lookup reads; the dashboard's own note repeats it.
+    const message = (user ? `${verb} by ${user} (teams-live dashboard)` : [note, 'teams-live dashboard'].filter(Boolean).join(' ')).slice(0, 1900);
     const res = await this.request(`/incident/${encodeURIComponent(identifier)}`, {
       method: 'PATCH',
       body: { operations: { appendIntent: { intent, message } } },

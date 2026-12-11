@@ -246,8 +246,12 @@ const SERVICES = {
   jira: 'Jira',
   youtrack: 'YouTrack',
   opsgenie: 'OpsGenie',
+  allquiet: 'All Quiet',
   confluence: 'Confluence',
 };
+
+/** The header brand of an alert or on-call card: All Quiet's after the cutover, else OpsGenie's. */
+const alertService = (provider) => (provider === 'allquiet' ? 'allquiet' : 'opsgenie');
 
 // Brands without a logo: the header shows an emoji instead (used by the
 // command reply cards, which are not about one service entity).
@@ -904,11 +908,11 @@ export function opsGenieStatusBadge(alert) {
  * The /oncall reply: one row per duty queue with the responders' pictures (initials without a photo) and names,
  * "Off-duty" for a queue with nobody on duty. `queues`: [{ label, people: [name], avatars: {name: dataUri} }].
  */
-export function buildOnCallCard({ queues = [], fallbackText } = {}) {
+export function buildOnCallCard({ queues = [], fallbackText, provider = '' } = {}) {
   const facts = queues.map(({ label, people = [], avatars = {} }) =>
     people.length ? personFact(label, people.join(', '), people, avatars, '', null, people.length > 1) : [label, 'Off-duty'],
   );
-  return assembleCard({ service: 'opsgenie', kind: 'On-call', title: 'On-Call Responders', facts, fallbackText });
+  return assembleCard({ service: alertService(provider), kind: 'On-call', title: 'On-Call Responders', facts, fallbackText });
 }
 
 export function buildOpsGenieAlertCard(alert) {
@@ -919,7 +923,7 @@ export function buildOpsGenieAlertCard(alert) {
   const statusIcon = closed ? '⚪' : '🟢';
 
   return assembleCard({
-    service: 'opsgenie',
+    service: alertService(alert.provider),
     kind: 'Alert',
     // The badges carry the colour: the container stays neutral so they stand out.
     style: 'emphasis',
@@ -981,7 +985,7 @@ export function buildOpsGenieNoticeCard(alert, { actions = [], timeZone = 'Europ
     buttons.length ? { type: 'ActionSet', spacing: 'Medium', actions: buttons } : null,
   ].filter(Boolean);
   const card = assembleCard({
-    service: 'opsgenie',
+    service: alertService(alert.provider),
     kind: alert.queue ? `Alert · ${alert.queue}` : 'Alert',
     // Neutral, so the coloured badges and state line stand out (a red container would swallow them).
     style: 'emphasis',
@@ -1010,7 +1014,7 @@ export function buildOpsGenieNoticeCard(alert, { actions = [], timeZone = 'Europ
  * The on-call handover: who is on duty now (large, with pictures), who handed over, until when, and who is next.
  * `change` comes from the notifier: `{schedule: {label}, now: [{name}], before: [{name}], until, next: {name, start}}`.
  */
-export function buildOnCallHandoverCard(change, { avatars = {}, timeZone = 'Europe/Berlin', scheduleUrl = '', fallbackText } = {}) {
+export function buildOnCallHandoverCard(change, { avatars = {}, timeZone = 'Europe/Berlin', scheduleUrl = '', fallbackText, provider = '' } = {}) {
   const now = (change.now || []).map((p) => str(p.name)).filter(Boolean);
   const before = (change.before || []).map((p) => str(p.name)).filter(Boolean);
   const label = str(change.schedule?.label) || 'On-call';
@@ -1024,7 +1028,7 @@ export function buildOnCallHandoverCard(change, { avatars = {}, timeZone = 'Euro
     return fact;
   };
   return assembleCard({
-    service: 'opsgenie',
+    service: alertService(provider),
     kind: `On-call · ${label}`,
     style: now.length ? 'accent' : 'warning',
     title,

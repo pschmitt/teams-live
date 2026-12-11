@@ -6,6 +6,8 @@ import {
   buildPipelineCard,
   buildJiraIssueCard,
   buildOpsGenieAlertCard,
+  buildOnCallCard,
+  buildOnCallHandoverCard,
   buildConfluencePageCard,
   buildMarkdownCard,
   stripMentionMarkup,
@@ -258,6 +260,27 @@ test('jira issue card styles by status and shows assignee/priority', () => {
   const bare = buildJiraIssueCard({ ...issue, assignee: '', priority: '' });
   assert.equal(facts(bare).Assignee, 'Unassigned');
   assert.equal(facts(bare).Priority, '\u{1F7E1} None');
+});
+
+test('alert and on-call cards carry All Quiet\'s logo and name after the cutover, OpsGenie\'s before', () => {
+  const header = (card) => JSON.stringify(card);
+  const alert = { message: 'Disk almost full', id: 'abc', url: 'https://allquiet.example.com/app/incidents/abc', priority: 'P1', status: 'open', acknowledged: false, owner: 'Alice Example' };
+  const queues = [{ label: 'On-Call', people: ['Alice Example'], avatars: {} }];
+  const change = { schedule: { label: 'On-Call' }, now: [{ name: 'Alice Example' }], before: [] };
+  for (const [card, aq] of [
+    [buildOpsGenieAlertCard({ ...alert, provider: 'allquiet' }), true],
+    [buildOnCallCard({ queues, provider: 'allquiet' }), true],
+    [buildOnCallHandoverCard(change, { provider: 'allquiet' }), true],
+    [buildOpsGenieAlertCard(alert), false],
+    [buildOnCallCard({ queues }), false],
+    [buildOnCallHandoverCard(change), false],
+  ]) {
+    assertValidCard(card);
+    const json = header(card);
+    assert.equal(json.includes(SERVICE_ICONS.allquiet), aq);
+    assert.equal(json.includes(SERVICE_ICONS.opsgenie), !aq);
+    assert.equal(json.includes('"altText":"All Quiet"'), aq);
+  }
 });
 
 test('opsgenie alert card styles by priority, acknowledgement and status', () => {

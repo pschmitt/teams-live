@@ -3748,7 +3748,7 @@ export class MergeRequestWatcher {
         avatars = await this.avatarService.avatarsFor(people).catch(() => ({}));
         for (const p of people) if (!isImageDataUri(avatars[p.name])) avatars[p.name] = fallbackAvatar(p.name);
       }
-      message = this.richMessage(text, () => buildOnCallHandoverCard(change, { avatars, timeZone, scheduleUrl, fallbackText: text }));
+      message = this.richMessage(text, () => buildOnCallHandoverCard(change, { avatars, timeZone, scheduleUrl, fallbackText: text, provider: this.opsgenie?.provider }));
     }
     if (messageId) {
       const r = await editOriginalMessage(conversationId, messageId, '', message);
@@ -7785,7 +7785,7 @@ export class MergeRequestWatcher {
         }
       }
       const message = this.richMessage(text, () =>
-        buildOnCallCard({ queues: queues.map((q) => ({ label: q.label, people: q.people.map((p) => p.name), avatars })), fallbackText: text })
+        buildOnCallCard({ queues: queues.map((q) => ({ label: q.label, people: q.people.map((p) => p.name), avatars })), fallbackText: text, provider: this.opsgenie?.provider })
       );
 
       await sendReply(event.conversationId, event, message);

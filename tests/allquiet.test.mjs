@@ -77,6 +77,19 @@ test('the labels of an incident\'s integration are tags too, read once and cache
   } finally { globalThis.fetch = original; }
 });
 
+test('an acknowledged incident says who acknowledged it: the visitor of a dashboard ack, else the event\'s user', () => {
+  const ev = (intent, message, user, ts) => ({ severity: 'Warning', status: 'Open', message, modification: { timestamp: ts, intent, ...(user ? { user: { displayName: user } } : {}) } });
+  const acked = (...events) => incidentToAlert(incident({ unattended: false, events }), {});
+  // From the dashboard the token's owner is the event user; the message names the visitor.
+  assert.equal(acked(ev('Investigated', 'Acknowledged by Alice Example (teams-live dashboard)', 'Token Owner', '2026-12-22T08:10:00Z'), ev('Created', null, null, '2026-12-22T08:00:00Z')).acknowledgedBy, 'Alice Example');
+  // In All Quiet's own UI it is the event's user; the latest "Investigated" counts, a later comment does not hide it.
+  assert.equal(acked(ev('Commented', 'hm', 'Carol', '2026-12-22T08:30:00Z'), ev('Investigated', null, 'Bob Example', '2026-12-22T08:10:00Z'), ev('Created', null, null, '2026-12-22T08:00:00Z')).acknowledgedBy, 'Bob Example');
+  const a = acked(ev('Created', null, null, '2026-12-22T08:00:00Z'));
+  assert.equal(a.acknowledged, true);
+  assert.equal(a.acknowledgedBy, '');
+  assert.equal(incidentToAlert(incident(), {}).acknowledgedBy, '', 'not acknowledged: nobody');
+});
+
 test('fetchQueueAlerts asks for the open incidents of the queue team with the API key and pages', async () => {
   const c = new AllQuietClient({ api_key: 'k', on_call_team_id: 'team-1', support_team_id: 'team-2' });
   const original = globalThis.fetch;
@@ -120,6 +133,7 @@ test('alertAction acknowledges with the incident\'s own investigate intent and c
   try {
     assert.deepEqual(await c.alertAction(ID, 'acknowledge', { user: 'Alice' }), { status: 'done', text: '' });
     assert.equal(patches[0].body.operations.appendIntent.intent, 'Investigating');
+    assert.equal(patches[0].body.operations.appendIntent.message, 'Acknowledged by Alice (teams-live dashboard)');
     assert.match(patches[0].url, new RegExp(`/incident/${ID}$`));
     await c.alertAction(ID, 'close');
     assert.equal(patches[1].body.operations.appendIntent.intent, 'Resolved');

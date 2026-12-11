@@ -268,6 +268,21 @@ test('settings: with All Quiet there is one row for a personal access token, und
   assert.match(og, /reads Jira, YouTrack and OpsGenie with a shared account/);
 });
 
+test('an acknowledged alert says ACK\'d by whom, where the button was; an open one keeps its ACK button', () => {
+  const ctx = { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC' };
+  const html = alertsSection({ data: { alerts: [
+    { id: 'a1', message: 'Open one', priority: 'P1', queue: 'On-Call' },
+    { id: 'a2', message: 'Taken', priority: 'P1', queue: 'On-Call', acknowledged: true, acknowledgedBy: 'Alice <Example>' },
+    { id: 'a3', message: 'Taken, nobody known', priority: 'P3', queue: 'On-Call', acknowledged: true },
+  ] } }, ctx);
+  assert.match(html, /<span class="aack" title="ACK&#39;d by Alice &lt;Example&gt;">[\s\S]*?<span>ACK&#39;d by Alice &lt;Example&gt;<\/span><\/span>/);
+  assert.match(html, /<span class="aack" title="ACK&#39;d">/);
+  assert.equal(html.match(/data-aact="acknowledge"/g).length, 1, 'only the open alert has an ACK button');
+  const named = alertsSection({ data: { alerts: [{ id: 'a2', message: 'Taken', priority: 'P1', queue: 'On-Call', acknowledged: true, acknowledgedBy: 'Alice Example' }] } }, ctx);
+  assert.doesNotMatch(named, /· acknowledged/, 'the line under the title no longer repeats a named ack');
+  assert.match(alertDetail({ id: 'a2', message: 'Taken', priority: 'P1', status: 'open', acknowledged: true, acknowledgedBy: 'Alice Example' }, ctx).html, /open, acknowledged by Alice Example/);
+});
+
 test('alerts show their labels as wrapping chips under the title, escaped and capped', () => {
   const ctx = { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC' };
   const html = alertsSection({ data: { alerts: [

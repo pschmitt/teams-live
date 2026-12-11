@@ -163,6 +163,23 @@ test('support as a schedule and an integration of the on-call team: duty and ale
   } finally { globalThis.fetch = original; }
 });
 
+test('fetchClosedAlerts lists resolved and archived incidents of the queue teams, newest first, archived marked', async () => {
+  const c = new AllQuietClient({ api_key: 'k', on_call_team_id: 't' });
+  const original = globalThis.fetch;
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    if (String(url).includes('/inbound-integration/')) return Response.json({ inboundIntegrations: [], hasMore: false });
+    const archived = String(url).includes('IsArchived=true');
+    return Response.json({ incidents: [{ ...incident(), id: archived ? 'arch-1' : 'res-1', isArchived: archived, lastUpdatedAt: archived ? '2026-12-11T10:00:00Z' : '2026-12-11T11:00:00Z' }] });
+  };
+  try {
+    const list = await c.fetchClosedAlerts({ limit: 5 });
+    assert.deepEqual(list.map((a) => [a.id, a.archived]), [['res-1', false], ['arch-1', true]]);
+    assert.ok(urls.some((u) => /Statuses=Resolved/.test(u) && /SortBy=LastUpdatedAt/.test(u)));
+  } finally { globalThis.fetch = original; }
+});
+
 test('alertAction unacknowledges with the Escalated intent (the incident is unattended again)', async () => {
   const c = new AllQuietClient({ api_key: 'k', on_call_team_id: 't' });
   const original = globalThis.fetch;

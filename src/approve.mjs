@@ -71,7 +71,7 @@ const FOOTER = `<footer class="foot"><a href="https://github.com/pschmitt/teams-
 import { ICON_192, ICON_512 } from './pwa-icons.mjs';
 // The teams-live cap (the app icon) as the brand in the page header.
 const CAP_LOGO = `<img class="logo" src="data:image/png;base64,${ICON_192}" width="28" height="28" alt="">`;
-import { CUSTOMIZE_BUTTON, DASHBOARD_CSS, alertDetail, dashboardPeople, personDetail, searchIssueMrs, serviceWorkerScript, webManifest, approveControl, fetchMrDetail, mrDetail, dashboardBody, issueDetail, dashboardScript, defaultFilter, fetchGroupMrs, isGroupMember, navCounts, normalizeNotifySettings, notifyEvents, renderSections, wantsEvent } from './dashboard.mjs';
+import { CUSTOMIZE_BUTTON, DASHBOARD_CSS, alertDetail, closedAlertsList, dashboardPeople, personDetail, searchIssueMrs, serviceWorkerScript, webManifest, approveControl, fetchMrDetail, mrDetail, dashboardBody, issueDetail, dashboardScript, defaultFilter, fetchGroupMrs, isGroupMember, navCounts, normalizeNotifySettings, notifyEvents, renderSections, wantsEvent } from './dashboard.mjs';
 import { generateVapidKeys, parseSubscription, sendPush, validVapidKeys } from './webpush.mjs';
 
 const FULL_WARN_INTERVAL_MS = 10 * 60 * 1000;
@@ -931,12 +931,12 @@ export class ApproveServer {
     if (this.dashboard && this.dashPath !== legacy && (pathname === legacy || pathname.startsWith(`${legacy}/`))) return '/dashboard-moved';
     if (this.dashboard && (pathname === this.dashPath || pathname.startsWith(`${this.dashPath}/`))) {
       const sub = pathname.slice(this.dashPath.length);
-      return ['', '/data', '/approve', '/merge', '/alert-action', '/test-key', '/signin', '/signout', '/issue', '/alert', '/mr', '/person', '/move', '/push', '/sw.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'].includes(sub) ? `/dashboard${sub}` : null;
+      return ['', '/data', '/approve', '/merge', '/alert-action', '/test-key', '/signin', '/signout', '/issue', '/alert', '/alerts-closed', '/mr', '/person', '/move', '/push', '/sw.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'].includes(sub) ? `/dashboard${sub}` : null;
     }
     if (this.basePath && (pathname === this.basePath || pathname.startsWith(`${this.basePath}/`))) {
       pathname = pathname.slice(this.basePath.length) || '/';
     }
-    return ['/', '/open', '/open/view', '/session', '/confirm', '/state', '/oauth/start', '/oauth/callback', '/dashboard', '/dashboard/data', '/dashboard/issue', '/dashboard/alert', '/dashboard/mr', '/dashboard/person', '/dashboard/move', '/dashboard/push', '/dashboard/sw.js', '/dashboard/manifest.webmanifest', '/dashboard/icon-192.png', '/dashboard/icon-512.png', '/dashboard/approve', '/dashboard/merge', '/dashboard/alert-action', '/dashboard/test-key', '/dashboard/signin', '/dashboard/signout'].includes(pathname) ? pathname : null;
+    return ['/', '/open', '/open/view', '/session', '/confirm', '/state', '/oauth/start', '/oauth/callback', '/dashboard', '/dashboard/data', '/dashboard/issue', '/dashboard/alert', '/dashboard/alerts-closed', '/dashboard/mr', '/dashboard/person', '/dashboard/move', '/dashboard/push', '/dashboard/sw.js', '/dashboard/manifest.webmanifest', '/dashboard/icon-192.png', '/dashboard/icon-512.png', '/dashboard/approve', '/dashboard/merge', '/dashboard/alert-action', '/dashboard/test-key', '/dashboard/signin', '/dashboard/signout'].includes(pathname) ? pathname : null;
   }
 
   readForm(req) {
@@ -1762,6 +1762,11 @@ export class ApproveServer {
         return this.json(res, 502, {});
       }
     }
+    if (route === '/dashboard/alerts-closed') {
+      if (method !== 'GET') return notAllowed('GET');
+      if (!session) return this.json(res, 401, {});
+      return this.dashboardClosedAlerts(res, session);
+    }
     if (route === '/dashboard/person') {
       if (method !== 'GET') return notAllowed('GET');
       if (!session) return this.json(res, 401, {});
@@ -2079,6 +2084,33 @@ export class ApproveServer {
    * by the bot. Only what this visitor's dashboard shows right now (a sprint ticket, a ticket named by a listed merge
    * request, an open alert), so the endpoint is no general Jira or OpsGenie reader. Answers `{title, html}`.
    */
+  /**
+   * GET <dash>/alerts-closed: the latest closed (OpsGenie) or resolved and archived (All Quiet) alerts as the
+   * Alerts card's history list, read when the visitor turns it on (one read a minute, per set of personal keys).
+   */
+  async dashboardClosedAlerts(res, session) {
+    const fn = this.dashboard.sources?.closedAlerts;
+    if (typeof fn !== 'function') return this.json(res, 404, {});
+    const now = this.now();
+    const fp = this.byoFp(['opsgenie']) || '';
+    this.closedAlertsCache ??= new Map();
+    let hit = this.closedAlertsCache.get(fp);
+    if (!hit || now - hit.at > 60_000) {
+      const promise = Promise.resolve().then(() => fn(fp ? this.byoKeys() : undefined));
+      hit = { at: now, promise };
+      this.closedAlertsCache.set(fp, hit);
+      promise.catch(() => { if (this.closedAlertsCache.get(fp) === hit) this.closedAlertsCache.delete(fp); });
+    }
+    try {
+      const alerts = await hit.promise;
+      const ctx = { now, timeZone: this.dashboard.timeZone, avatars: {}, host: this.gitlabHost };
+      return this.json(res, 200, { html: closedAlertsList(alerts || [], ctx) });
+    } catch (err) {
+      log(`Dashboard could not read the closed alerts for ${session.user.username}: ${err.message}`);
+      return this.json(res, 502, {});
+    }
+  }
+
   async dashboardDetail(kind, req, res, session) {
     const params = new URL(req.url, 'http://localhost').searchParams;
     const t0 = performance.now();

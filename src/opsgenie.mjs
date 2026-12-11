@@ -273,6 +273,23 @@ export class OpsGenieClient {
     }));
   }
 
+  /** The latest closed alerts of the queues (newest change first, at most `limit`), for the dashboard's "Closed" view. */
+  async fetchClosedAlerts({ limit = 25 } = {}) {
+    const seen = new Map();
+    for (const [key, queue] of [[this.onCallKey, 'On-Call'], [this.supportKey, 'Support']]) {
+      if (!key) continue;
+      const res = await fetch(`${this.baseUrl}/alerts?query=status%3Aclosed&limit=${limit}&sort=updatedAt&order=desc`, {
+        headers: { Authorization: `GenieKey ${key}`, Accept: 'application/json', 'User-Agent': 'teams-live/1.0' },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) throw new Error(`OpsGenie HTTP ${res.status}`);
+      for (const alert of (await res.json()).data || []) {
+        if (!seen.has(alert.id)) seen.set(alert.id, { ...alert, queue, provider: 'opsgenie', providerLabel: 'OpsGenie', url: this.alertUrl(alert) });
+      }
+    }
+    return [...seen.values()].sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)).slice(0, limit);
+  }
+
   async fetchOnDuty(key, scheduleId) {
     if (!key || !scheduleId) return [];
     const url = `${this.baseUrl}/schedules/${scheduleId}/on-calls?flat=true`;

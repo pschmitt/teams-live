@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { ApproveServer } from '../src/approve.mjs';
 import { liveScript } from '../src/approve-page.mjs';
 import { BATCH_APPROVAL_SCRIPT } from '../src/batch-approval-page.mjs';
-import { DEFAULT_LAYOUT, peopleSection, dailySection, dashboardBody, alertDetail, diffsSection, issueDetail, DASHBOARD_CSS, mergeAbsences, teamLeaveSection, dashboardPeople, leaveSection, linkify, oncallSection, mergeButton, personDetail, personRef, mrDetail, sprintSection, NOTIFY_DEFAULTS, NOTIFY_KINDS, normalizeNotifySettings, wantsEvent, alertsSection, dashboardScript, defaultFilter, jiraWikiToHtml, issueStatusTone, markdownToHtml, isBotMr, meetingsSection, mrFilters, mrsSection, normalizeMr, notifyEvents, serviceWorkerScript, settingsSection, statsSection, webLink } from '../src/dashboard.mjs';
+import { closedAlertsList, DEFAULT_LAYOUT, peopleSection, dailySection, dashboardBody, alertDetail, diffsSection, issueDetail, DASHBOARD_CSS, mergeAbsences, teamLeaveSection, dashboardPeople, leaveSection, linkify, oncallSection, mergeButton, personDetail, personRef, mrDetail, sprintSection, NOTIFY_DEFAULTS, NOTIFY_KINDS, normalizeNotifySettings, wantsEvent, alertsSection, dashboardScript, defaultFilter, jiraWikiToHtml, issueStatusTone, markdownToHtml, isBotMr, meetingsSection, mrFilters, mrsSection, normalizeMr, notifyEvents, serviceWorkerScript, settingsSection, statsSection, webLink } from '../src/dashboard.mjs';
 
 // The signed-in dashboard: GitLab sign-in without a card link, only for members of the configured group,
 // merge requests read with the visitor's token, the bot's sources shown next to them, inline approvals sent once.
@@ -328,7 +328,7 @@ test('alerts: label filter is built from the labels in the data, escaped, with N
   const mixed = alertsSection({ data: { alerts: [{ id: 'a1', message: 'One', priority: 'P1', labels: ['team-a'] }, { id: 'a2', message: 'Two', priority: 'P1' }] } }, ctx);
   assert.match(mixed, /data-albf="" aria-pressed="true"[^>]*>No label<span class="n">1<\/span>/);
   const none = alertsSection({ data: { alerts: [{ id: 'a1', message: 'One', priority: 'P1' }] } }, ctx);
-  assert.doesNotMatch(none, /data-albar/, 'no filter without any label');
+  assert.doesNotMatch(none, /data-albf/, 'no filter chips without any label');
 });
 
 test('alerts: labels from the config start switched off; an alert with any off label is hidden and counted', () => {
@@ -657,10 +657,10 @@ test('the On-call card: who is on duty, and the visitor\'s own current or next s
     { queue: 'Support', shifts: null },
   ];
   const html = oncallSection({ data: { duty: [{ queue: 'On-call', people: [{ name: 'Louis Example' }] }], shifts } }, ctx);
-  assert.match(html, /<div class="myshift">[\s\S]*<b>Your next shift<\/b> · On-call · Tue 1 Dec 09:00 – Tue 8 Dec 09:00/);
+  assert.match(html, /<div class="myshift" data-tohead title="Your next shift: On-call, Tue 1 Dec 09:00 – Tue 8 Dec 09:00">[\s\S]*<b>Next shift<\/b> · On-call · Tue 1 Dec 09:00/);
   assert.match(html, /data-person="Louis Example"/);
   const now = oncallSection({ data: { duty: [], shifts: [{ queue: 'Support', shifts: [{ name: 'Philippa Müller', start: '2026-11-25T08:00:00Z', end: '2026-11-26T08:00:00Z' }] }] } }, ctx);
-  assert.match(now, /<div class="myshift now">[\s\S]*You are on duty now<\/b> · Support until Thu 26 Nov 09:00/);
+  assert.match(now, /<div class="myshift now" data-tohead title="You are on duty now \(Support\)[^"]*">[\s\S]*<b>On duty<\/b> · Support until Thu 26 Nov 09:00/);
   assert.match(oncallSection({ data: { duty: [], shifts: [{ queue: 'On-call', shifts: [] }] } }, ctx), /No shift for you in the next 12 weeks/);
   assert.doesNotMatch(oncallSection({ data: { duty: [{ queue: 'On-call', people: [] }], shifts: [{ queue: 'On-call', shifts: null }] } }, ctx), /myshift/, 'nothing claimed when the timeline is unknown');
 });
@@ -1091,6 +1091,21 @@ test('when the label filter hides every alert, the card says so instead of looki
   const some = alertsSection({ data: { alerts: [{ id: 'a1', message: 'x', priority: 'P3', labels: ['team-a'] }, { id: 'a2', message: 'y', priority: 'P3', labels: ['team-b'] }] } }, ctx);
   assert.match(some, /data-alnone hidden>/);
   assert.match(dashboardScript('/dashboard'), /an\.hidden=!!vis/);
+});
+
+test('the Alerts header carries the label chips and a Closed & archived toggle; the history list is muted and says Archived or Resolved', () => {
+  const ctx = { host: GL, avatars: {}, now: Date.parse('2026-12-11T12:00:00Z'), timeZone: 'UTC' };
+  const list = closedAlertsList([
+    { id: 'a', message: 'Disk <full>', priority: 'P2', queue: 'On-Call', provider: 'allquiet', archived: true, updatedAt: '2026-12-11T11:00:00Z', url: 'https://alerts.example.com/a' },
+    { id: 'b', message: 'CPU', priority: 'P3', queue: 'Support', provider: 'allquiet', updatedAt: '2026-12-11T10:00:00Z' },
+  ], ctx);
+  assert.match(list, /Closed &amp; archived/);
+  assert.match(list, /Disk &lt;full&gt;[\s\S]*?>Archived<\/span>/);
+  assert.match(list, /CPU[\s\S]*?>Resolved<\/span>/);
+  assert.match(closedAlertsList([], ctx), /Nothing closed, resolved or archived lately/);
+  const script = dashboardScript('/dashboard');
+  assert.match(script, /B\+'\/alerts-closed'/);
+  assert.match(script, /localStorage\.setItem\('tl-alc'/);
 });
 
 test('confirmations are the dashboard\'s own dialog, and All Quiet resolves where OpsGenie closes', () => {
@@ -1605,8 +1620,8 @@ test('the on-call card runs shifts of one queue together when only a weekend lie
     sh('2026-12-21T08:00:00Z', '2026-12-25T16:00:00Z'),
   ] }] } };
   const html = oncallSection(state, ctx);
-  assert.match(html, /on duty now<\/b> · Support until Fri 11 Dec/, 'the stretch ends after the second week');
-  assert.match(html, /Your next shift<\/b> · Support · Mon 21 Dec/, 'the next shift is the one after it');
+  assert.match(html, /<b>On duty<\/b> · Support until Fri 11 Dec/, 'the stretch ends after the second week');
+  assert.match(html, /title="[^"]*Your next shift: Support, Mon 21 Dec/, 'the next shift is the one after it');
 });
 
 test('personal Jira and OpsGenie keys: used for that request only, cached apart from the shared account, never echoed', async () => {

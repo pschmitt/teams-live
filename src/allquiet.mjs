@@ -319,6 +319,37 @@ export class AllQuietClient {
     return alerts;
   }
 
+  /**
+   * The latest resolved and archived incidents of the queue teams (newest change first, at most `limit`), for the
+   * dashboard's "Resolved & archived" view. Archived ones are marked `archived`.
+   */
+  async fetchClosedAlerts({ limit = 25 } = {}) {
+    const teams = [...new Set(Object.values(this.teamIds).filter(Boolean))];
+    if (!this.apiKey || !teams.length) return [];
+    const queueOf = (incident) => {
+      const team = (incident.teams || []).map((t) => String(t?.id || '')).find((id) => teams.includes(id)) || '';
+      const name = Object.entries(this.teamIds).find(([, id]) => id && id === team)?.[0] || '';
+      if (this.supportIntegration && this.supportIntegration.test(String(incident.integration?.displayName || ''))) return 'Support';
+      return name === 'Support' && this.teamIds.Support === this.teamIds['On-Call'] ? 'On-Call' : name;
+    };
+    const labels = await this.integrationLabels();
+    const seen = new Map();
+    for (const team of teams) {
+      for (const filter of [{ Statuses: 'Resolved' }, { IsArchived: 'true' }]) {
+        const q = new URLSearchParams({ ...filter, TeamIds: team, Limit: String(limit), Offset: '0', SortBy: 'LastUpdatedAt', Asc: 'false' });
+        const res = await this.request(`/incident/search/list?${q}`, { retry: true });
+        if (!res.ok) throw await this.fail(res, 'closed incidents');
+        for (const incident of (await res.json()).incidents || []) {
+          if (seen.has(incident.id)) continue;
+          const alert = incidentToAlert(incident, { queue: queueOf(incident), url: this.alertUrl(incident), integrationLabels: labels.get(String(incident.integration?.id || '')) || [] });
+          seen.set(incident.id, { ...alert, archived: incident.isArchived === true, updatedAt: incident.lastUpdatedAt || alert.updatedAt || alert.createdAt || '' });
+        }
+      }
+    }
+    this.onSuccess?.('All Quiet');
+    return [...seen.values()].sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)).slice(0, limit);
+  }
+
   /** The escalation policy of a team and its members (membership id to address), cached for ten minutes. */
   async escalation(key, teamId) {
     const cacheKey = `${teamId}:${key.slice(-6)}`;

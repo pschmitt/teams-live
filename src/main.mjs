@@ -172,6 +172,8 @@ function dashboardSources({ jira: sharedJira, opsgenie: sharedOpsgenie, hrworks,
           };
         }
       : null,
+    // The latest closed (OpsGenie) or resolved and archived (All Quiet) alerts, read when the visitor asks for them.
+    closedAlerts: opsgenie.isConfigured() ? (keys) => opsgenieFor(keys).fetchClosedAlerts({ limit: 25 }) : null,
     // The HR WORKS team and its absences around today (the Leave and Team leave cards).
     leave: hrworks && (hrworks.token || hrworks.tokenFile)
       ? async () => {

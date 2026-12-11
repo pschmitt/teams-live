@@ -1407,6 +1407,7 @@ export function dashboardPeople(data) {
   for (const k of ['todo', 'inProgress', 'inReview']) for (const t of data?.sprint?.data?.[k] || []) { add(t.assignee); add(t.reporter); }
   for (const t of data?.helpdesk?.data?.tickets || []) { add(t.assignee); add(t.reporter); }
   for (const d of data?.alerts?.data?.duty || []) { if (d?.who) add(d.who); for (const p of d?.people || []) add(p?.name); }
+  for (const a of data?.alerts?.data?.alerts || []) { if (a?.acknowledged) add(a.acknowledgedBy); }
   for (const m of Array.isArray(data?.meetings?.data) ? data.meetings.data : []) add(m.organizer);
   const leave = data?.leave?.data;
   for (const ab of Array.isArray(leave) ? leave : leave?.absences || []) add(ab.name);

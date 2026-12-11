@@ -645,6 +645,7 @@ test('the Leave card lists HR WORKS absences of the week, its people open the pe
   assert.match(leaveSection({ pending: true }, ctx), /Reading HR WORKS/);
   assert.match(leaveSection({ data: [] }, ctx), /Nobody on leave this week/);
   assert.ok(dashboardPeople({ leave: { data: [{ name: 'Erin Example' }] } }).has('Erin Example'));
+  assert.ok(dashboardPeople({ alerts: { data: { alerts: [{ id: 'a1', acknowledged: true, acknowledgedBy: 'Dana Example' }] } } }).has('Dana Example'), 'the acknowledger gets a photo too');
 });
 
 test('the On-call card: who is on duty, and the visitor\'s own current or next shift (matched by name)', () => {

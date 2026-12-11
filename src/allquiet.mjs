@@ -221,7 +221,7 @@ export class AllQuietClient {
     if (!key || !teamId) return [];
     const alerts = [];
     for (let offset = 0; offset < 500; offset += 100) {
-      const q = new URLSearchParams({ Statuses: 'Open', TeamIds: teamId, Limit: '100', Offset: String(offset), SortBy: 'createdAt', Asc: 'false' });
+      const q = new URLSearchParams({ Statuses: 'Open', TeamIds: teamId, Limit: '100', Offset: String(offset), SortBy: 'Created', Asc: 'false' });
       const res = await this.request(`/incident/search/list?${q}`, { key, retry: true });
       if (!res.ok) throw await this.fail(res, 'incidents');
       const data = await res.json();

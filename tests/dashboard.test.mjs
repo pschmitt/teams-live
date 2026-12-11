@@ -979,6 +979,8 @@ test('a ticket panel lists its merge requests: on the dashboard, found in GitLab
     assert.equal(search.options.headers.Authorization, 'Bearer tok', 'searched with the visitor\'s token');
   });
   assert.match(dashboardScript('/dashboard'), /var mb=e\.target\.closest\('button\[data-mr\]'\);if\(mb\)\{openDetail\(mb\)/);
+  assert.match(DASHBOARD_CSS, /\.dmrrow\{[^}]*background:var\(--subtle\);border:1px solid var\(--line\)[^}]*\}[^']*\.dmrrow \.dmr\{[^}]*background:none;border:0/, 'a listed one has its link to GitLab inside the box, like a linked one');
+  assert.match(DASHBOARD_CSS, /\.dmrrow \.mr-ext\{[^}]*opacity:1/, 'and the link is not dimmed');
 });
 
 test('the ticket panel header is compact: status with type and priority, people in one row, dates in one row', () => {

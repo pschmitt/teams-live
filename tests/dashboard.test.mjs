@@ -1045,6 +1045,16 @@ test('an acknowledged alert offers Unacknowledge next to who acknowledged it, an
   assert.match(dashboardScript('/dashboard'), /action==='unacknowledge'&&!conf\)\{ask\(\{title:'Unacknowledge /);
 });
 
+test('when the label filter hides every alert, the card says so instead of looking empty', () => {
+  const ctx = { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC', alertsHiddenLabels: ['team-a'] };
+  const all = alertsSection({ data: { alerts: [{ id: 'a1', message: 'x', priority: 'P3', queue: 'On-Call', labels: ['team-a'] }] } }, ctx);
+  assert.match(all, /<p class="empty ok alnone" data-alnone>[\s\S]*?No open alerts outside the hidden labels/);
+  assert.match(all, /1 hidden/);
+  const some = alertsSection({ data: { alerts: [{ id: 'a1', message: 'x', priority: 'P3', labels: ['team-a'] }, { id: 'a2', message: 'y', priority: 'P3', labels: ['team-b'] }] } }, ctx);
+  assert.match(some, /data-alnone hidden>/);
+  assert.match(dashboardScript('/dashboard'), /an\.hidden=!!vis/);
+});
+
 test('confirmations are the dashboard\'s own dialog, and All Quiet resolves where OpsGenie closes', () => {
   const ctx = { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC' };
   const script = dashboardScript('/dashboard');

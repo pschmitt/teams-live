@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 
 import { ApproveServer } from '../src/approve.mjs';
 import { liveScript } from '../src/approve-page.mjs';
@@ -1024,6 +1025,16 @@ test('alerts can be acknowledged and closed from the dashboard: only those it sh
   const panel = alertDetail({ id: 'abc-123', message: 'm', status: 'open', acknowledged: false }, { avatars: {} }).html;
   assert.match(panel, /<dt>Status<\/dt><dd><span class="appr-line"><span class="dstate"><span class="pill pill-warn">Open<\/span><\/span><span class="aacts"><button[^>]*data-aact="acknowledge" data-aid="abc-123" title="Acknowledge"><svg[\s\S]*?<\/svg><span class="bl">ACK<\/span><\/button><button[^>]*data-aact="close"[^>]*><svg[\s\S]*?<\/svg><span class="bl">Close/, 'on the Status row, with icons');
   assert.doesNotMatch(alertDetail({ id: 'abc-123', message: 'm', status: 'closed' }, { avatars: {} }).html, /data-aact/, 'nothing to do on a closed alert');
+});
+
+test('no page of ours uses the browser\'s own dialogs: questions are the dashboard\'s dialog, notes are toasts', () => {
+  const dir = new URL('../src/', import.meta.url);
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.mjs'))) {
+    const src = fs.readFileSync(new URL(f, dir), 'utf8');
+    assert.doesNotMatch(src, /\bwindow\.(alert|confirm|prompt)\(/, `${f} must not call window.alert, window.confirm or window.prompt`);
+    assert.doesNotMatch(src, /(?<![.\w$`]|async )(?:confirm|prompt)\((?!target)/, `${f} must not call a bare confirm() or prompt()`);
+    assert.doesNotMatch(src, /on(?:click|submit|change)="[^"]*\b(?:confirm|alert|prompt)\(/, `${f} must not use an inline confirm/alert/prompt handler`);
+  }
 });
 
 test('confirmations are the dashboard\'s own dialog, and All Quiet resolves where OpsGenie closes', () => {

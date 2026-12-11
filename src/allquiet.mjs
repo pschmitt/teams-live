@@ -115,6 +115,8 @@ export class AllQuietClient {
     if (!token) return this;
     const own = Object.create(this);
     Object.assign(own, { apiKey: token, personalKey: true, onAuthError: null, onSuccess: null });
+    // Labels of the integrations are read with the shared token (and cached once), never with a visitor's.
+    own.integrationLabels = () => this.integrationLabels();
     return own;
   }
 

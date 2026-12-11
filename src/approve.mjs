@@ -117,6 +117,8 @@ const MAX_DASH_SESSIONS = 200;
 const DASH_DATA_CACHE_MS = 20_000;
 const DASH_SOURCE_CACHE_MS = 60_000;
 const DASH_SOURCES = { sprint: 'Jira', helpdesk: 'Jira', alerts: 'OpsGenie', meetings: 'the calendar', leave: 'HR WORKS' };
+/** The name of the alerting backend (OpsGenie, or All Quiet after the cutover), for messages. */
+const alertToolName = (dashboard) => (dashboard?.keyLinks?.alerting === 'allquiet' ? 'All Quiet' : 'OpsGenie');
 // Which sources a visitor's own key changes (the rest are read with the shared accounts only).
 const DASH_SOURCE_SERVICE = { sprint: 'jira', helpdesk: 'jira', alerts: 'opsgenie' };
 // Push notifications: how often the server looks for new events of the subscribed browsers, how many browsers
@@ -1960,10 +1962,10 @@ export class ApproveServer {
         log(`Dashboard could not read ${name}: ${err.message}`);
         if (fp && (err.status === 401 || err.status === 403 || /HTTP (401|403)\b/.test(err.message))) {
           this.dashSourceCache.delete(cacheKey);
-          return { error: `${DASH_SOURCES[name]}: your own ${service === 'jira' ? 'Jira' : 'OpsGenie'} key was refused. Check it in Settings.` };
+          return { error: `${name === 'alerts' ? alertToolName(this.dashboard) : DASH_SOURCES[name]}: your own ${service === 'jira' ? 'Jira' : alertToolName(this.dashboard)} key was refused. Check it in Settings.` };
         }
         if (this.dashSourceCache.get(cacheKey) === entry) this.dashSourceCache.set(cacheKey, { ...entry, at: now - DASH_SOURCE_CACHE_MS + retryMs });
-        return hit?.ok ? hit.promise : { error: `Could not read ${DASH_SOURCES[name]} right now.` };
+        return hit?.ok ? hit.promise : { error: `Could not read ${name === 'alerts' ? alertToolName(this.dashboard) : DASH_SOURCES[name]} right now.` };
       });
     const entry = { at: now, promise, ok: false };
     promise.then((r) => { if (r.data !== undefined) entry.ok = true; });
@@ -2600,7 +2602,7 @@ export class ApproveServer {
     const action = String(parsed.form.get('action') || '');
     if (!/^[A-Za-z0-9-]{1,80}$/.test(id) || !['acknowledge', 'close'].includes(action)) return answer('failed', 'The request was rejected. Nothing was changed.', 400);
     const fn = this.dashboard.sources?.alertAction;
-    if (typeof fn !== 'function') return answer('failed', 'OpsGenie is not configured. Nothing was changed.', 409);
+    if (typeof fn !== 'function') return answer('failed', `${alertToolName(this.dashboard)} is not configured. Nothing was changed.`, 409);
     const data = await this.dashboardDataFor(session, (d) => (d.alerts.data?.alerts || []).some((a) => a.id === id));
     if (!data) return answer('failed', 'This alert is not on the dashboard (any more). Nothing was changed.', 404);
     const alert = (data.alerts.data?.alerts || []).find((a) => a.id === id);
@@ -2608,17 +2610,17 @@ export class ApproveServer {
     const label = action === 'close' ? 'Closed' : 'Acknowledged';
     try {
       const r = await fn(id, action, { user: who, note: `${label} from the teams-live dashboard by ${who}.` }, this.byoKeys());
-      log(`Dashboard: ${session.user.username} asked to ${action} OpsGenie alert ${alert?.tinyId || id}: ${r.status}`);
+      log(`Dashboard: ${session.user.username} asked to ${action} ${alertToolName(this.dashboard)} alert ${alert?.tinyId || id}: ${r.status}`);
       // The alert list changes: read it again on the next refresh.
       this.dropSource('alerts');
       this.dropSource(`alert:${id}`);
       for (const k of this.dashData.keys()) this.dashData.delete(k);
       const name = alert?.tinyId ? `#${alert.tinyId}` : 'the alert';
       if (r.status === 'done') return answer('done', `${label} ${name}.`);
-      if (r.status === 'pending') return answer('pending', `OpsGenie took the request for ${name}; it shows shortly.`);
-      return answer('failed', `OpsGenie did not ${action} ${name}: ${r.text}.`);
+      if (r.status === 'pending') return answer('pending', `${alertToolName(this.dashboard)} took the request for ${name}; it shows shortly.`);
+      return answer('failed', `${alertToolName(this.dashboard)} did not ${action} ${name}: ${r.text}.`);
     } catch (err) {
-      return answer('failed', `OpsGenie could not be reached: ${err.message}. Nothing may have changed.`);
+      return answer('failed', `${alertToolName(this.dashboard)} could not be reached: ${err.message}. Nothing may have changed.`);
     }
   }
 

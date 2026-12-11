@@ -555,8 +555,18 @@ async function main() {
                 jira: jira.baseUrl ? `${jira.baseUrl}/secure/ViewProfile.jspa?selectedTab=com.atlassian.pats.pats-plugin:jira-user-personal-access-tokens` : '',
                 // Only with a configured YouTrack: the settings show its row only when this link is set.
                 youtrack: youtrack.isConfigured() ? `${youtrack.baseUrl}/users/me?tab=account-security` : '',
-                opsgenie_oncall: opsgenie.active().provider === 'allquiet' ? config.allquiet.key_url || 'https://docs.allquiet.app/advanced/api' : config.opsgenie.on_call_key_url || 'https://support.atlassian.com/opsgenie/docs/api-key-management/',
-                opsgenie_support: opsgenie.active().provider === 'allquiet' ? config.allquiet.key_url || 'https://docs.allquiet.app/advanced/api' : config.opsgenie.support_key_url || 'https://support.atlassian.com/opsgenie/docs/api-key-management/',
+                // The alerting backend changes on the cutover day without a restart: read it when asked.
+                get alerting() {
+                  return opsgenie.active().provider;
+                },
+                get opsgenie_oncall() {
+                  return opsgenie.active().provider === 'allquiet'
+                    ? config.allquiet.key_url || `${opsgenie.active().webBaseUrl}/app/account/security`
+                    : config.opsgenie.on_call_key_url || 'https://support.atlassian.com/opsgenie/docs/api-key-management/';
+                },
+                get opsgenie_support() {
+                  return opsgenie.active().provider === 'allquiet' ? '' : config.opsgenie.support_key_url || 'https://support.atlassian.com/opsgenie/docs/api-key-management/';
+                },
               },
               sources: dashboardSources({ jira, opsgenie, hrworks, github }),
             }

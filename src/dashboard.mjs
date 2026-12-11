@@ -1566,6 +1566,17 @@ export function notifyEvents(data, ctx) {
 
 const BYO_ROWS = [['jira', 'Jira', 'Personal access token'], ['youtrack', 'YouTrack', 'Permanent token (perm:…)'], ['opsgenie_oncall', 'OpsGenie, on-call team', 'API key of the on-call team'], ['opsgenie_support', 'OpsGenie, support team', 'API key of the support team']];
 
+/**
+ * The rows of "Your own keys". All Quiet has one token for all teams (a personal access token), so its row is
+ * one, under the name and the link of All Quiet; OpsGenie has a key per team.
+ */
+function byoRows(keyLinks = {}) {
+  const allquiet = keyLinks?.alerting === 'allquiet';
+  return BYO_ROWS.filter(([k]) => (k !== 'youtrack' || webLink(keyLinks?.youtrack)) && !(allquiet && k === 'opsgenie_support')).map(([k, label, hint]) =>
+    allquiet && k === 'opsgenie_oncall' ? [k, 'All Quiet', 'Personal access token', 'Needs read access to incidents and on-call, and update access to acknowledge.'] : [k, label, hint, ''],
+  );
+}
+
 /** The settings view: which events notify this browser. Drawn once; the script fills in the stored choices. */
 export function settingsSection(keyLinks = {}) {
   const prio = [1, 2, 3, 4, 5].map((n) => `<option value="P${n}"${`P${n}` === NOTIFY_DEFAULTS.prio ? ' selected' : ''}>${n === 1 ? 'P1 only' : n === 5 ? 'Any priority' : `P1 to P${n}`}</option>`).join('');
@@ -1583,9 +1594,9 @@ export function settingsSection(keyLinks = {}) {
     '<p class="set-note">Tickets, merge requests, alerts and people open in a details panel. Drag its left edge to resize it; the width is remembered. The button in its header switches between the two for the current panel.</p>' +
     '<div class="set-row"><label class="set-lab" for="dp-mode"><b>Open details as</b><small>Each browser keeps its own choice.</small></label><select class="set-sel" id="dp-mode" data-drawer-pref aria-label="Open details as"><option value="side">Sidebar</option><option value="dialog">Dialog</option></select></div></div>' +
     '<div class="set-card"><header><h3>' + ICONS.settings + 'Your own keys</h3></header>' +
-    '<p class="set-note">The dashboard reads Jira, YouTrack and OpsGenie with a shared account. Add your own key and it is used instead: you see what you may see, and tickets you move and alerts you acknowledge are done as you. A key stays in this browser. It is sent with each request, used for that request, and never stored on the server.</p>' +
+    '<p class="set-note">The dashboard reads Jira, YouTrack and ' + (keyLinks?.alerting === 'allquiet' ? 'All Quiet' : 'OpsGenie') + ' with a shared account. Add your own key and it is used instead: you see what you may see, and tickets you move and alerts you acknowledge are done as you. A key stays in this browser. It is sent with each request, used for that request, and never stored on the server.</p>' +
     // YouTrack's row only on a server that has YouTrack (its token page link is set then).
-    BYO_ROWS.filter(([k]) => k !== 'youtrack' || webLink(keyLinks?.youtrack)).map(([k, label, hint]) => `<div class="set-row" data-byo="${k}">${SERVICE_ICONS[k.split('_')[0]] ? `<img class="byo-logo" src="${escapeHtml(SERVICE_ICONS[k.split('_')[0]])}" width="24" height="24" alt="">` : ''}<label class="set-lab" for="byo-${k}"><b>${label}</b><small data-byo-state>Using the shared account.</small>${webLink(keyLinks?.[k]) ? `<a class="byo-link" href="${escapeHtml(webLink(keyLinks[k]))}" target="_blank" rel="noopener noreferrer">${k === 'jira' || k === 'youtrack' ? 'Create a token' : 'Create an API key'}${ICONS.ext}</a>` : ''}<small class="byo-msg" data-byo-msg role="status" aria-live="polite"></small></label><input type="password" class="set-in" id="byo-${k}" data-byo-input autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${hint}"><button type="button" class="btn btn-secondary btn-sm" data-byo-test>Test</button><button type="button" class="btn btn-secondary btn-sm" data-byo-save>Save</button><button type="button" class="btn btn-secondary btn-sm" data-byo-clear hidden>Remove</button></div>`).join('') +
+    byoRows(keyLinks).map(([k, label, hint, note]) => `<div class="set-row" data-byo="${k}">${keyLinks?.alerting === 'allquiet' && k === 'opsgenie_oncall' ? `<span class="byo-logo byo-ico">${ICONS.bell}</span>` : SERVICE_ICONS[k.split('_')[0]] ? `<img class="byo-logo" src="${escapeHtml(SERVICE_ICONS[k.split('_')[0]])}" width="24" height="24" alt="">` : ''}<label class="set-lab" for="byo-${k}"><b>${label}</b><small data-byo-state>Using the shared account.</small>${note ? `<small>${escapeHtml(note)}</small>` : ''}${webLink(keyLinks?.[k]) ? `<a class="byo-link" href="${escapeHtml(webLink(keyLinks[k]))}" target="_blank" rel="noopener noreferrer">${k === 'jira' || k === 'youtrack' || keyLinks?.alerting === 'allquiet' ? 'Create a token' : 'Create an API key'}${ICONS.ext}</a>` : ''}<small class="byo-msg" data-byo-msg role="status" aria-live="polite"></small></label><input type="password" class="set-in" id="byo-${k}" data-byo-input autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${hint}"><button type="button" class="btn btn-secondary btn-sm" data-byo-test>Test</button><button type="button" class="btn btn-secondary btn-sm" data-byo-save>Save</button><button type="button" class="btn btn-secondary btn-sm" data-byo-clear hidden>Remove</button></div>`).join('') +
     '</div></section>'
   );
 }
@@ -1789,7 +1800,7 @@ export const DASHBOARD_CSS = [
   '.settings .set-card+.set-card{margin-top:1.5rem}.set-title{margin-bottom:1.25rem}.set-card>header{padding:.9rem 1.1rem}.set-card h3{font-size:1rem;gap:.55rem}.set-note{padding:.9rem 1.1rem;line-height:1.55}.set-row{padding:.95rem 1.1rem;gap:.9rem}.set-lab{gap:.25rem}.set-lab small{line-height:1.45}.set-kinds>summary{padding:1rem 1.1rem}.set-row[data-byo]{padding:1rem 1.1rem}.set-row[data-byo] .set-lab{flex:1 1 11rem}.set-row[data-byo]>img.byo-logo{margin-right:.15rem}.set-row[data-byo] .byo-link{margin-top:.15rem}',
   '.byo-msg{min-height:0;font-size:.8rem;color:var(--muted)}.byo-msg:empty{display:none}.byo-msg.ok{color:var(--ok)}.byo-msg.bad{color:var(--closed)}',
   '.byo-link{display:inline-flex;align-items:center;gap:.25rem;font-size:.78rem;color:var(--link,var(--text));text-decoration:none}.byo-link:hover{text-decoration:underline}.byo-link .di{width:12px;height:12px}',
-  '.byo-logo{flex:none;width:24px;height:24px;border-radius:5px}',
+  '.byo-logo{flex:none;width:24px;height:24px;border-radius:5px}.byo-ico{display:inline-flex;align-items:center;justify-content:center;color:var(--muted)}.byo-ico svg{width:18px;height:18px}',
   '.set-in{flex:1 1 12rem;min-width:0;font:inherit;font-size:.8rem;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.3rem .5rem}.set-row [hidden]{display:none}',
   '.dtext.rich{white-space:normal;max-height:none;overflow:visible}.rich>:first-child{margin-top:0}.rich>:last-child{margin-bottom:0}.rich p{margin:.5rem 0}.rich h3,.rich h4,.rich h5,.rich h6{margin:1rem 0 .35rem;font-size:.92rem;font-weight:700}.rich h3{font-size:1rem}.rich ul,.rich ol{margin:.35rem 0;padding-left:1.3rem}.rich li{margin:.15rem 0}',
   '.rich code{font:.85em var(--mono);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 .25rem}.rich pre{font:.8rem/1.45 var(--mono);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.6rem .75rem;overflow:auto;white-space:pre}.rich blockquote{margin:.5rem 0;padding:.1rem .75rem;border-left:3px solid var(--line-strong);color:var(--muted)}',

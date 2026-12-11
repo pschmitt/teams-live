@@ -249,6 +249,20 @@ test('detail panels: the external link is a row of the panel, merge requests sho
 });
 
 
+test('settings: with All Quiet there is one row for a personal access token, under All Quiet and its token page', () => {
+  const aq = settingsSection({ alerting: 'allquiet', opsgenie_oncall: 'https://allquiet.example.com/app/account/security', opsgenie_support: '' });
+  assert.equal(aq.match(/data-byo="/g).length, 2, 'Jira and All Quiet only');
+  assert.match(aq, /data-byo="opsgenie_oncall"[\s\S]*?<b>All Quiet<\/b>/);
+  assert.doesNotMatch(aq, /data-byo="opsgenie_support"/);
+  assert.match(aq, /href="https:\/\/allquiet\.example\.com\/app\/account\/security"[^>]*>Create a token/);
+  assert.match(aq, /Personal access token/);
+  assert.match(aq, /reads Jira, YouTrack and All Quiet with a shared account/);
+  const og = settingsSection({ alerting: 'opsgenie' });
+  assert.match(og, /data-byo="opsgenie_support"/);
+  assert.match(og, /<b>OpsGenie, on-call team<\/b>/);
+  assert.match(og, /reads Jira, YouTrack and OpsGenie with a shared account/);
+});
+
 test('alerts show their labels as wrapping chips under the title, escaped and capped', () => {
   const ctx = { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC' };
   const html = alertsSection({ data: { alerts: [

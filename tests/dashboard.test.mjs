@@ -256,6 +256,11 @@ test('settings: with All Quiet there is one row for a personal access token, und
   assert.doesNotMatch(aq, /data-byo="opsgenie_support"/);
   assert.match(aq, /href="https:\/\/allquiet\.example\.com\/app\/account\/security"[^>]*>Create a token/);
   assert.match(aq, /Personal access token/);
+  // Every row has the same three lines (name, state, link): the scope hint is a tooltip, not a line.
+  assert.match(aq, /placeholder="Personal access token" title="Needs read access to incidents and on-call/);
+  assert.doesNotMatch(aq, /<small>Needs read access/);
+  assert.match(aq, /data-byo="opsgenie_oncall"[^>]*><img class="byo-logo" src="data:image\/png;base64,/, 'a logo, not OpsGenie\'s');
+  assert.notEqual(aq.match(/data-byo="opsgenie_oncall"[^>]*><img class="byo-logo" src="([^"]+)"/)?.[1], settingsSection({ alerting: 'opsgenie' }).match(/data-byo="opsgenie_oncall"[^>]*><img class="byo-logo" src="([^"]+)"/)?.[1]);
   assert.match(aq, /reads Jira, YouTrack and All Quiet with a shared account/);
   const og = settingsSection({ alerting: 'opsgenie' });
   assert.match(og, /data-byo="opsgenie_support"/);

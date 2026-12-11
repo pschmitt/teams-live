@@ -540,6 +540,14 @@ export function helpdeskSection(state, ctx) {
 
 const PRIORITY_ORDER = { P1: 1, P2: 2, P3: 3, P4: 4, P5: 5 };
 
+/** The labels of an alert (All Quiet: its own and its integration's, like "edge") as chips under its title; they wrap. */
+function alertLabels(a) {
+  const labels = (Array.isArray(a.labels) ? a.labels : []).map(String).filter(Boolean);
+  if (!labels.length) return '';
+  const more = labels.length > 6 ? `<span class="lbl" title="${escapeHtml(labels.slice(6).join(', '))}">+${labels.length - 6}</span>` : '';
+  return `<div class="albl">${labels.slice(0, 6).map((l) => `<span class="lbl">${escapeHtml(l)}</span>`).join('')}${more}</div>`;
+}
+
 export function alertsSection(state, ctx) {
   if (state.error) return `<p class="empty">${escapeHtml(state.error)}</p>`;
   const data = state.data || {};
@@ -551,7 +559,7 @@ export function alertsSection(state, ctx) {
     const acked = a.acknowledged ? ' · acknowledged' : '';
     const open = /^[A-Za-z0-9-]{1,80}$/.test(String(a.id || '')) ? ` data-alert="${escapeHtml(a.id)}" role="button" tabindex="0" aria-label="${escapeHtml(`${prio} alert: ${a.message || ''}`)}"` : '';
     const sel = open ? `<label class="mrsel" title="Select (Shift+click: a range)"><input type="checkbox" data-asel="${escapeHtml(a.id)}" aria-label="${escapeHtml(`Select alert ${a.tinyId || a.id}`)}"></label>` : '<span></span>';
-    return `<li class="al${a.acknowledged ? ' acked' : ''}" data-key="${escapeHtml(a.tinyId || a.id || a.message || '')}"${open}>${sel}<span class="prio prio-${prio.toLowerCase()}">${prio}</span><div><b>${msg}</b><small>${escapeHtml(a.queue || '')}${a.count > 1 ? ` · ${escapeHtml(a.count)}×` : ''} · ${escapeHtml(ago(a.createdAt, ctx.now))}${acked}</small></div>${alertActions(a, { close: false }) || '<span></span>'}</li>`;
+    return `<li class="al${a.acknowledged ? ' acked' : ''}" data-key="${escapeHtml(a.tinyId || a.id || a.message || '')}"${open}>${sel}<span class="prio prio-${prio.toLowerCase()}">${prio}</span><div><b>${msg}</b><small>${escapeHtml(a.queue || '')}${a.count > 1 ? ` · ${escapeHtml(a.count)}×` : ''} · ${escapeHtml(ago(a.createdAt, ctx.now))}${acked}</small>${alertLabels(a)}</div>${alertActions(a, { close: false }) || '<span></span>'}</li>`;
   });
   const more = alerts.length > 12 ? `<li class="none">${alerts.length - 12} more in the alerting tool</li>` : '';
   const alertBar = '<div class="mrbulk" data-abulk hidden><b data-abulk-n></b><span class="sp"></span><button type="button" class="btn btn-secondary btn-sm" data-abulk="acknowledge" title="Acknowledge">' + ICONS.check + 'ACK</button><button type="button" class="btn btn-secondary btn-sm" data-abulk="close">' + ICONS.cross + 'Close</button><button type="button" class="btn btn-secondary btn-sm" data-abulk-clear>Clear</button></div>';
@@ -1786,7 +1794,7 @@ export const DASHBOARD_CSS = [
   '.dtext.rich{white-space:normal;max-height:none;overflow:visible}.rich>:first-child{margin-top:0}.rich>:last-child{margin-bottom:0}.rich p{margin:.5rem 0}.rich h3,.rich h4,.rich h5,.rich h6{margin:1rem 0 .35rem;font-size:.92rem;font-weight:700}.rich h3{font-size:1rem}.rich ul,.rich ol{margin:.35rem 0;padding-left:1.3rem}.rich li{margin:.15rem 0}',
   '.rich code{font:.85em var(--mono);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 .25rem}.rich pre{font:.8rem/1.45 var(--mono);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.6rem .75rem;overflow:auto;white-space:pre}.rich blockquote{margin:.5rem 0;padding:.1rem .75rem;border-left:3px solid var(--line-strong);color:var(--muted)}',
   '.rich .tbl{overflow-x:auto}.rich table{border-collapse:collapse;font-size:.82rem;margin:.5rem 0}.rich th,.rich td{border:1px solid var(--line);padding:.25rem .5rem;text-align:left;vertical-align:top}.rich th{background:var(--panel)}.rich a{overflow-wrap:anywhere}',
-  '.lbl{display:inline-block;font-size:.75rem;background:var(--subtle);border:1px solid var(--line);border-radius:999px;padding:0 .5rem;margin:0 .2rem .2rem 0}.drawer .sk{height:12px;border-radius:4px;background:var(--subtle);margin:.6rem 0}',
+  '.albl{display:flex;flex-wrap:wrap;gap:.2rem;margin-top:.2rem}.albl .lbl{margin:0}.lbl{display:inline-block;font-size:.75rem;background:var(--subtle);border:1px solid var(--line);border-radius:999px;padding:0 .5rem;margin:0 .2rem .2rem 0}.drawer .sk{height:12px;border-radius:4px;background:var(--subtle);margin:.6rem 0}',
   '.settled *{animation:none}.settled .tl-new{animation:tl-new 1.6s var(--ease)}.tl-new{animation:tl-new 1.6s var(--ease)}@keyframes tl-new{0%,30%{background:var(--run-bg)}100%{background:transparent}}',
   '.btn-sm{padding:.2rem .6rem;font-size:.82rem;width:auto}.btn-sm .di{width:14px;height:14px}.btn-sm[data-busy]::before{content:"";width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:tl-spin .7s linear infinite}.btn-sm[data-busy] .di{display:none}',
   '.chip-h{font:inherit;font-size:.78rem;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:.1rem .6rem;cursor:pointer;display:inline-flex;gap:.35rem;align-items:center;align-self:center;transition:background .15s,color .15s,border-color .15s}.chip-h .n{font-variant-numeric:tabular-nums;color:var(--muted);font-weight:600}.chip-h[aria-pressed=true],.chip-h[aria-pressed=true] .n{background:var(--run-bg);color:var(--run);border-color:var(--run)}',

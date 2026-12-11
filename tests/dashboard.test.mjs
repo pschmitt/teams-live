@@ -248,6 +248,17 @@ test('detail panels: the external link is a row of the panel, merge requests sho
   assert.doesNotMatch(dashboardScript('/dashboard'), /data-drawer-link/, 'the header has no link any more');
 });
 
+
+test('alerts show their labels as wrapping chips under the title, escaped and capped', () => {
+  const ctx = { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC' };
+  const html = alertsSection({ data: { alerts: [
+    { id: 'a1', message: 'Critical Sensor', priority: 'P1', queue: 'On-Call', labels: ['edge', '<b>x</b>', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8'] },
+    { id: 'a2', message: 'No labels', priority: 'P3', queue: 'On-Call' },
+  ] } }, ctx);
+  assert.match(html, /<div class="albl"><span class="lbl">edge<\/span><span class="lbl">&lt;b&gt;x&lt;\/b&gt;<\/span>/);
+  assert.match(html, /<span class="lbl" title="l7, l8">\+2<\/span>/);
+  assert.equal(html.match(/class="albl"/g).length, 1);
+});
 test('sections: links stay on their hosts, failures read plainly', () => {
   assert.equal(webLink('javascript:alert(1)'), '');
   assert.equal(webLink('https://teams.example.com/x'), 'https://teams.example.com/x');

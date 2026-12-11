@@ -371,9 +371,15 @@ export class JiraClient {
    */
   async getActiveSprintTasks() {
     const jql = `project = ${this.project} AND sprint in openSprints() AND statusCategory != Done ORDER BY Rank ASC`;
-    const endpoint = `rest/api/2/search?jql=${encodeURIComponent(jql)}&maxResults=100&fields=summary,status,assignee`;
-    const res = await this.request(endpoint);
-    const issues = res.issues || [];
+    // Every field the ticket's panel shows, so it opens from this (cached) list without a call per ticket.
+    const fields = 'summary,status,assignee,reporter,priority,issuetype,description,labels,created,updated';
+    const issues = [];
+    for (let startAt = 0; startAt < 1000; startAt += 100) {
+      const res = await this.request(`rest/api/2/search?jql=${encodeURIComponent(jql)}&startAt=${startAt}&maxResults=100&fields=${fields}`);
+      const page = res.issues || [];
+      issues.push(...page);
+      if (page.length < 100 || issues.length >= (Number(res.total) || 0)) break;
+    }
 
     const todo = [];
     const inProgress = [];
@@ -387,12 +393,23 @@ export class JiraClient {
       const assigneeName = assigneeObj?.displayName || 'Unassigned';
       const summary = issue.fields?.summary || '';
 
+      const f = issue.fields || {};
       const item = {
         key: issue.key,
         summary,
         assignee: assigneeName,
         status: statusName,
         url: this.baseUrl ? `${this.baseUrl}/browse/${issue.key}` : '',
+        // The rest of what the ticket's panel shows (see the `issue` source in main.mjs).
+        statusCategory: categoryKey,
+        reporter: f.reporter?.displayName || '',
+        priority: f.priority?.name || '',
+        issueType: f.issuetype?.name || '',
+        description: typeof f.description === 'string' ? f.description : '',
+        labels: Array.isArray(f.labels) ? f.labels : [],
+        created: f.created || '',
+        updated: f.updated || '',
+        detailed: true,
       };
 
       if (statusName.toLowerCase() === 'in review' || statusName.toLowerCase().includes('review')) {

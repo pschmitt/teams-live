@@ -955,7 +955,8 @@ export function jiraWikiToHtml(src) {
   const inline = (text) => {
     const codes = [];
     let t = escapeHtml(text)
-      .replace(/\{\{(.+?)\}\}/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`)
+      // Also Jira's form where the mark touches other text: {{{}code{}}} (an empty brace pair as the separator).
+      .replace(/\{\{(?:\{\})?(.+?)(?:\{\})?\}\}/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`)
       .replace(/`([^`\n]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`);
     // Jira's brace form ({*}bold{*}), also with an escaped brace (\{*}) as some editors write it.
     const BRACE = { '*': 'strong', _: 'em', '-': 'del', '+': 'ins' };

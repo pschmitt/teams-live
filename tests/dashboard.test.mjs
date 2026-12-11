@@ -1592,6 +1592,8 @@ test('Settings, Test button: the service is asked about the key the request brin
 
 test('Jira descriptions render the brace form of bold and friends, and backtick code', () => {
   assert.equal(jiraWikiToHtml('{*}What happened{*}'), '<p><strong>What happened</strong></p>');
+  // Monospace touching other text: Jira writes {{{}code{}}} (the braces of an empty pair), shown as <code>code</code>.
+  assert.equal(jiraWikiToHtml('On {{{}host-1{}}}, {{plain}} and {{{}a.b/12{}}}.'), '<p>On <code>host-1</code>, <code>plain</code> and <code>a.b/12</code>.</p>');
   assert.equal(jiraWikiToHtml('{*}3. A change.\\{*}'), '<p><strong>3. A change.</strong></p>');
   assert.equal(jiraWikiToHtml('{_}it{_}alic and +under+ and `spec.x`'), '<p><em>it</em>alic and <ins>under</ins> and <code>spec.x</code></p>');
   assert.equal(jiraWikiToHtml('a - b - c, x*y*z, 2*3, C++'), '<p>a - b - c, x*y*z, 2*3, C++</p>');

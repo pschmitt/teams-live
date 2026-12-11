@@ -2090,6 +2090,10 @@ export class ApproveServer {
       listed = (data) => {
         const keys = new Set();
         for (const k of ['todo', 'inProgress', 'inReview']) for (const t of data.sprint.data?.[k] || []) keys.add(String(t.key).toUpperCase());
+        // The sprint's tickets of the last read that had them: one failed or partial refresh must not make every
+        // ticket of the sprint "not on the dashboard" (the panel would answer 404 until the data is read again).
+        if (data.sprint.data) this.sprintKeysSeen = new Set(keys);
+        for (const k of this.sprintKeysSeen || []) keys.add(k);
         for (const mr of data.mrs.items || []) for (const k of mr.issues || []) keys.add(k);
         for (const t of data.helpdesk?.data?.tickets || []) keys.add(String(t.key).toUpperCase());
         for (const k of session.issuesShown || []) keys.add(k);
@@ -2109,7 +2113,16 @@ export class ApproveServer {
     const fn = this.dashboard.sources?.[kind];
     if (typeof fn !== 'function') return this.json(res, 404, {});
     try {
-      const item = await this.detailItem(kind, id);
+      // A ticket of the sprint list (read with every field, and cached) opens without a call of its own; any other
+      // is read from the tracker, and a tracker that fails still leaves the list's copy to show.
+      const listedItem = kind === 'issue' ? [...['todo', 'inProgress', 'inReview'].flatMap((c) => data.sprint.data?.[c] || []), ...(data.helpdesk?.data?.tickets || [])].find((t) => String(t.key).toUpperCase() === id) : null;
+      const item = listedItem?.detailed
+        ? listedItem
+        : await this.detailItem(kind, id).catch((err) => {
+            if (!listedItem) throw err;
+            log(`Dashboard shows ${id} from the list: ${err.message}`);
+            return listedItem;
+          });
       const t2 = performance.now();
       const names = kind === 'issue' ? [item.assignee, item.reporter].filter(Boolean) : [];
       this.notePeopleShown(session, names);

@@ -40,6 +40,13 @@ test('findAlertLinks recognises All Quiet incident links on both regions and ign
   assert.equal(links[0].url, `https://allquiet.app/app/incidents/${ID}`);
 });
 
+test('an incident\'s labels are tags after its team names, without blanks or duplicates', () => {
+  const a = incidentToAlert(incident({ labels: ['cluster-a', ' ', 'Platform', 'cluster-a', null] }), { queue: 'On-Call', url: 'u' });
+  assert.deepEqual(a.labels, ['cluster-a', 'Platform']);
+  assert.deepEqual(a.tags, ['Platform', 'cluster-a']);
+  assert.deepEqual(incidentToAlert(incident({ labels: null }), {}).labels, []);
+});
+
 test('fetchQueueAlerts asks for the open incidents of the queue team with the API key and pages', async () => {
   const c = new AllQuietClient({ api_key: 'k', on_call_team_id: 'team-1', support_team_id: 'team-2' });
   const original = globalThis.fetch;

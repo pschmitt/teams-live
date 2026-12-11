@@ -45,6 +45,7 @@ export function incidentToAlert(incident, { queue = '', url = '' } = {}) {
   const severity = String(last?.severity || '').toLowerCase();
   const attrs = Array.isArray(incident.attributes) ? incident.attributes : [];
   const details = Object.fromEntries(attrs.filter((a) => a?.name && !a.isImage && a.value != null).map((a) => [String(a.name), String(a.value)]));
+  const labels = [...new Set((Array.isArray(incident.labels) ? incident.labels : []).map((l) => String(l ?? '').trim()).filter(Boolean))];
   const owner = (incident.onCallUsers || last?.onCallUsers || []).map((u) => u?.displayName || u?.email).filter(Boolean)[0] || '';
   const snoozedUntil = incident.snoozed?.snoozedUntil;
   const description = String(last?.message || '').trim();
@@ -57,7 +58,9 @@ export function incidentToAlert(incident, { queue = '', url = '' } = {}) {
     snoozed: Boolean(snoozedUntil && Date.parse(snoozedUntil) > Date.now()),
     owner,
     source: String(incident.integration?.displayName || ''),
-    tags: (incident.teams || []).map((t) => t?.displayName).filter(Boolean),
+    // The incident's labels come after the team names, which is what OpsGenie tags show.
+    tags: [...new Set([...(incident.teams || []).map((t) => t?.displayName), ...labels])].filter(Boolean),
+    labels,
     description,
     details,
     createdAt: incident.createdAt || '',

@@ -1012,7 +1012,7 @@ test('alerts can be acknowledged and closed from the dashboard: only those it sh
     const { cookie } = await signIn(base);
     const html = await (await fetch(`${base}/approve/dashboard`, { headers: { Cookie: cookie } })).text();
     assert.match(html, /<input type="checkbox" data-asel="abc-123"/);
-    assert.match(html, /<li class="al" [^>]*data-alert="abc-123"[\s\S]*?<span class="aacts"><button[^>]*data-aact="acknowledge" data-aid="abc-123"[^>]*>[\s\S]*?<span class="bl">ACK<\/span><\/button><\/span><\/li>/, 'each alert row has ACK, Close only in the panel');
+    assert.match(html, /<li class="al" [^>]*data-alert="abc-123"[\s\S]*?<span class="aright"><span class="aacts"><button[^>]*data-aact="acknowledge" data-aid="abc-123"[^>]*>[\s\S]*?<span class="bl">ACK<\/span><\/button><\/span><\/span><\/li>/, 'each alert row has ACK, Close only in the panel');
     assert.match(html, /data-abulk="acknowledge" title="Acknowledge"><svg[\s\S]*?<\/svg>ACK<\/button><button[^>]*data-abulk="close"><svg[\s\S]*?<\/svg>Close/);
     const csrf = /id="dash-csrf" value="([^"]+)"/.exec(html)[1];
     const post = (body) => fetch(`${base}/approve/dashboard/alert-action`, { method: 'POST', headers: { ...FORM, Accept: 'application/json', Cookie: cookie, Origin: ORIGIN }, body: new URLSearchParams(body).toString() });
@@ -1035,6 +1035,14 @@ test('no page of ours uses the browser\'s own dialogs: questions are the dashboa
     assert.doesNotMatch(src, /(?<![.\w$`]|async )(?:confirm|prompt)\((?!target)/, `${f} must not call a bare confirm() or prompt()`);
     assert.doesNotMatch(src, /on(?:click|submit|change)="[^"]*\b(?:confirm|alert|prompt)\(/, `${f} must not use an inline confirm/alert/prompt handler`);
   }
+});
+
+test('an acknowledged alert offers Unacknowledge next to who acknowledged it, and asks first', () => {
+  const ctx = { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC' };
+  const html = alertsSection({ data: { alerts: [{ id: 'a1', message: 'x', priority: 'P3', queue: 'On-Call', acknowledged: true, acknowledgedBy: 'Alice Example' }] } }, ctx);
+  assert.match(html, /<span class="aright"><span class="aack"[\s\S]*?<\/span><span class="aacts"><button[^>]*data-aact="unacknowledge" data-aid="a1"[^>]*title="Unacknowledge"[^>]*>[\s\S]*?<span class="bl">Unack<\/span>/);
+  assert.doesNotMatch(html, /data-aact="acknowledge"/, 'acknowledged: no ACK button');
+  assert.match(dashboardScript('/dashboard'), /action==='unacknowledge'&&!conf\)\{ask\(\{title:'Unacknowledge /);
 });
 
 test('confirmations are the dashboard\'s own dialog, and All Quiet resolves where OpsGenie closes', () => {

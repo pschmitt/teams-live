@@ -163,6 +163,22 @@ test('support as a schedule and an integration of the on-call team: duty and ale
   } finally { globalThis.fetch = original; }
 });
 
+test('alertAction unacknowledges with the Escalated intent (the incident is unattended again)', async () => {
+  const c = new AllQuietClient({ api_key: 'k', on_call_team_id: 't' });
+  const original = globalThis.fetch;
+  const patches = [];
+  globalThis.fetch = async (url, o) => {
+    if (o?.method === 'PATCH') { patches.push(JSON.parse(o.body)); return Response.json({}); }
+    if (String(url).includes('/inbound-integration/')) return Response.json({ inboundIntegrations: [], hasMore: false });
+    return Response.json({ ...incident(), allowedIntents: ['Resolved', 'Investigated', 'Escalated'] });
+  };
+  try {
+    assert.equal((await c.alertAction(ID, 'unacknowledge', { user: 'Alice' })).status, 'done');
+    assert.equal(patches[0].operations.appendIntent.intent, 'Escalated');
+    assert.match(patches[0].operations.appendIntent.message, /^Unacknowledged by Alice/);
+  } finally { globalThis.fetch = original; }
+});
+
 test('alertAction acknowledges with the incident\'s own investigate intent and closes with Resolved', async () => {
   const c = new AllQuietClient({ api_key: 'k', on_call_team_id: 't' });
   const original = globalThis.fetch;

@@ -141,7 +141,7 @@ export class OpsGenieClient {
    * Answers `{status: 'done'|'failed'|'pending', text}`.
    */
   async alertAction(identifier, action, { user = '', note = '' } = {}) {
-    if (!identifier || !['acknowledge', 'close'].includes(action)) throw new Error('invalid alert action');
+    if (!identifier || !['acknowledge', 'unacknowledge', 'close'].includes(action)) throw new Error('invalid alert action');
     const keys = this.alertKeys();
     if (!keys.length) throw new Error('OpsGenie is not configured (missing API keys)');
     let last = null;

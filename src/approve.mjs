@@ -2613,14 +2613,14 @@ export class ApproveServer {
     if (!this.csrf.verify(parsed.form.get('csrf'), session.sid, 'dashboard', `who=${session.user.username}`)) return answer('failed', 'The page expired. Reload it and try again. Nothing was changed.', 403);
     const id = String(parsed.form.get('id') || '');
     const action = String(parsed.form.get('action') || '');
-    if (!/^[A-Za-z0-9-]{1,80}$/.test(id) || !['acknowledge', 'close'].includes(action)) return answer('failed', 'The request was rejected. Nothing was changed.', 400);
+    if (!/^[A-Za-z0-9-]{1,80}$/.test(id) || !['acknowledge', 'unacknowledge', 'close'].includes(action)) return answer('failed', 'The request was rejected. Nothing was changed.', 400);
     const fn = this.dashboard.sources?.alertAction;
     if (typeof fn !== 'function') return answer('failed', `${alertToolName(this.dashboard)} is not configured. Nothing was changed.`, 409);
     const data = await this.dashboardDataFor(session, (d) => (d.alerts.data?.alerts || []).some((a) => a.id === id));
     if (!data) return answer('failed', 'This alert is not on the dashboard (any more). Nothing was changed.', 404);
     const alert = (data.alerts.data?.alerts || []).find((a) => a.id === id);
     const who = session.user.name || session.user.username;
-    const label = action === 'close' ? 'Closed' : 'Acknowledged';
+    const label = action === 'close' ? 'Closed' : action === 'unacknowledge' ? 'Unacknowledged' : 'Acknowledged';
     try {
       const r = await fn(id, action, { user: who, note: `${label} from the teams-live dashboard by ${who}.` }, this.byoKeys());
       log(`Dashboard: ${session.user.username} asked to ${action} ${alertToolName(this.dashboard)} alert ${alert?.tinyId || id}: ${r.status}`);

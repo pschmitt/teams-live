@@ -269,14 +269,18 @@ export class AllQuietClient {
    * and `note` name who asked (the note, as the intent's message). Answers `{status: 'done'|'failed', text}`.
    */
   async alertAction(identifier, action, { user = '', note = '' } = {}) {
-    if (!identifier || !['acknowledge', 'close'].includes(action)) throw new Error('invalid alert action');
+    if (!identifier || !['acknowledge', 'unacknowledge', 'close'].includes(action)) throw new Error('invalid alert action');
     if (!this.apiKey) throw new Error('All Quiet is not configured (missing API key)');
     let intent = 'Resolved';
-    if (action === 'acknowledge') {
+    if (action === 'acknowledge' || action === 'unacknowledge') {
       const current = await this.getAlert(identifier).catch(() => null);
-      intent = current?.allowedIntents?.find((i) => /investigat|acknowledg/i.test(i)) || 'Investigating';
+      // Acknowledging is "Investigated"; taking it back is "Escalated": the incident is unattended again (and the
+      // escalation policy starts over), which is what All Quiet's own events show for an escalated incident.
+      intent = action === 'acknowledge'
+        ? current?.allowedIntents?.find((i) => /investigat|acknowledg/i.test(i)) || 'Investigating'
+        : current?.allowedIntents?.find((i) => /escalat/i.test(i)) || 'Escalated';
     }
-    const verb = action === 'close' ? 'Closed' : 'Acknowledged';
+    const verb = action === 'close' ? 'Closed' : action === 'unacknowledge' ? 'Unacknowledged' : 'Acknowledged';
     // With a name, the message is the one line the acknowledged-by lookup reads; the dashboard's own note repeats it.
     const message = (user ? `${verb} by ${user} (teams-live dashboard)` : [note, 'teams-live dashboard'].filter(Boolean).join(' ')).slice(0, 1900);
     const res = await this.request(`/incident/${encodeURIComponent(identifier)}`, {

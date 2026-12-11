@@ -689,6 +689,44 @@ test('meetings: Today and Tomorrow pills filter the list; every meeting of both 
   assert.match(script, /localStorage\.setItem\('tl-mtf',on\)/);
 });
 
+test('meetings: the Earlier toggle shows the meetings that are over, muted and without a join button', () => {
+  const now = Date.parse('2026-11-25T12:00:00Z');
+  const at = (day, h) => new Date(Date.parse(`2026-11-${day}T00:00:00Z`) + h * 3_600_000).toISOString();
+  const data = [
+    { subject: 'Last week', startTime: at(19, 9), endTime: at(19, 10), joinUrl: 'https://teams.example.com/old' },
+    { subject: 'Yesterday sync', startTime: at(24, 9), endTime: at(24, 10) },
+    { subject: 'Morning standup', startTime: at(25, 9), endTime: at(25, 10), joinUrl: 'https://teams.example.com/m', organizer: 'Alice Example' },
+    { subject: 'Running now', startTime: at(25, 11), endTime: at(25, 13), joinUrl: 'https://teams.example.com/n' },
+    { subject: 'Afternoon', startTime: at(25, 15), endTime: at(25, 16) },
+  ];
+  const html = meetingsSection({ data }, { avatars: {}, now, timeZone: 'UTC' });
+  const past = (html.match(/<li class="mt past"/g) || []).length;
+  assert.equal(past, 3);
+  assert.match(html, /<li class="eh past" data-md="later">Earlier<\/li>/);
+  assert.match(html, /<li class="day past" data-md="today">Earlier today<\/li>/);
+  assert.match(html, /<li class="day past" data-md="later">Yesterday<\/li>/);
+  assert.ok(html.indexOf('Yesterday sync') < html.indexOf('Last week'), 'newest first');
+  assert.ok(html.indexOf('Afternoon') < html.indexOf('Morning standup'), 'upcoming before earlier');
+  const morning = html.slice(html.indexOf('Morning standup'), html.indexOf('Yesterday</li>'));
+  assert.doesNotMatch(morning, /teams\.example\.com/, 'no join for an ended meeting');
+  assert.match(html, /<li class="mt now" data-md="today"[^>]*>[\s\S]*?Join/);
+  // Only past meetings: the upcoming part says so, the earlier part is still there.
+  const only = meetingsSection({ data: data.slice(0, 2) }, { avatars: {}, now, timeZone: 'UTC' });
+  assert.match(only, /none-up">No more meetings this week/);
+  assert.match(only, /Yesterday sync/);
+  assert.match(DASHBOARD_CSS, /\.mlist \.past,\.mlist \.eh\{display:none\}/);
+  assert.match(DASHBOARD_CSS, /\.dash\[data-mprev="1"\] \.mlist \.mt\.past\{display:grid\}/);
+  assert.match(DASHBOARD_CSS, /\.mt\.past\{opacity/);
+  const script = dashboardScript('/dashboard');
+  assert.match(script, /if\(e\.target\.closest\('\[data-mprev-toggle\]'\)\)\{mprev\(/);
+  assert.match(script, /localStorage\.setItem\('tl-mprev'/);
+  assert.match(script, /localStorage\.getItem\('tl-mprev'\)==='1'/);
+  assert.match(script, /\.mlist \.mt:not\(\.past\)\[data-md=/, 'the pill counts ignore earlier meetings');
+  // Notifications and the pills only ever look at upcoming meetings.
+  const ev = notifyEvents({ mrs: { items: [] }, sprint: { data: {} }, alerts: { data: {} }, meetings: { data } }, { now, timeZone: 'UTC' });
+  assert.deepEqual(ev.filter((e) => e.k === 'meeting').map((e) => e.t), ['Afternoon']);
+});
+
 test('detail panels do not wait for the whole dashboard: the last known data is enough when it lists the item', async () => {
   let clock = Date.now();
   const personInfo = async (name) => ({ found: true, name, absence: { state: 'pending' } });

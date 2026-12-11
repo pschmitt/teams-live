@@ -193,9 +193,11 @@ function dashboardSources({ jira: sharedJira, opsgenie: sharedOpsgenie, hrworks,
         }
       : null,
     meetings: async () => {
-      const start = new Date();
-      const end = new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000);
-      const res = await getCalendarView({ startDate: start.toISOString(), endDate: end.toISOString(), limit: 50 });
+      // From a week back (the Calendar card's Earlier toggle) to a week ahead; the card tells them apart by their end.
+      const now = Date.now();
+      const start = new Date(now - 7 * 24 * 60 * 60 * 1000);
+      const end = new Date(now + 7 * 24 * 60 * 60 * 1000);
+      const res = await getCalendarView({ startDate: start.toISOString(), endDate: end.toISOString(), limit: 150 });
       if (!res.ok) throw new Error(res.error?.message || 'calendar view failed');
       return (res.value?.meetings || [])
         .filter((m) => m.myResponse !== 'Declined')

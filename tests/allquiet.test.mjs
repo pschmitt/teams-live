@@ -47,11 +47,42 @@ test('an incident\'s labels are tags after its team names, without blanks or dup
   assert.deepEqual(incidentToAlert(incident({ labels: null }), {}).labels, []);
 });
 
+test('the labels of an incident\'s integration are tags too, read once and cached; a token without access just leaves them out', async () => {
+  const c = new AllQuietClient({ api_key: 'k', on_call_team_id: 'team-1' });
+  const original = globalThis.fetch;
+  const asked = [];
+  let integrationsStatus = 200;
+  globalThis.fetch = async (url) => {
+    asked.push(String(url));
+    if (String(url).includes('/inbound-integration/')) {
+      return integrationsStatus === 200
+        ? Response.json({ inboundIntegrations: [{ id: 'int-1', labels: ['edge'] }, { id: 'int-2', labels: null }], hasMore: false })
+        : new Response('{}', { status: integrationsStatus });
+    }
+    return Response.json({ incidents: [incident({ integration: { id: 'int-1', displayName: 'edge-alerts' } }), incident({ integration: { id: 'int-2' } })], hasMore: false });
+  };
+  try {
+    let alerts = await c.fetchQueueAlerts(c.onCallKey, 'On-Call');
+    assert.deepEqual(alerts[0].tags, ['Platform', 'edge']);
+    assert.deepEqual(alerts[0].labels, ['edge']);
+    assert.deepEqual(alerts[1].tags, ['Platform']);
+    await c.fetchQueueAlerts(c.onCallKey, 'On-Call');
+    assert.equal(asked.filter((u) => u.includes('/inbound-integration/')).length, 1);
+
+    // No access: the alerts still come, without the integration labels, and no auth alert is raised.
+    const denied = new AllQuietClient({ api_key: 'k', on_call_team_id: 'team-1', onAuthError: () => assert.fail('no auth alert') });
+    integrationsStatus = 403;
+    alerts = await denied.fetchQueueAlerts(denied.onCallKey, 'On-Call');
+    assert.deepEqual(alerts[0].tags, ['Platform']);
+  } finally { globalThis.fetch = original; }
+});
+
 test('fetchQueueAlerts asks for the open incidents of the queue team with the API key and pages', async () => {
   const c = new AllQuietClient({ api_key: 'k', on_call_team_id: 'team-1', support_team_id: 'team-2' });
   const original = globalThis.fetch;
   const asked = [];
   globalThis.fetch = async (url, o) => {
+    if (String(url).includes('/inbound-integration/')) return Response.json({ inboundIntegrations: [], hasMore: false });
     asked.push({ url: String(url), key: o.headers['X-Api-Key'] });
     return Response.json({ incidents: [incident()], hasMore: asked.length < 2 });
   };

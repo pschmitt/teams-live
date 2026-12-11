@@ -25,6 +25,8 @@ const SEVERITY_PRIORITY = { critical: 'P1', warning: 'P3', minor: 'P5' };
 const SHIFT_STEP_MS = 12 * 3600 * 1000;
 const SHIFT_PRECISION_MS = 15 * 60 * 1000;
 const SHIFT_CACHE_MS = 30 * 60 * 1000;
+const INTEGRATION_CACHE_MS = 10 * 60 * 1000;
+const INTEGRATION_RETRY_MS = 5 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The latest of an incident's events (by modification time), where its current status and severity live. */
@@ -39,13 +41,14 @@ function latestEvent(incident) {
 }
 
 /** An All Quiet incident as the alert the rest of the bot knows. */
-export function incidentToAlert(incident, { queue = '', url = '' } = {}) {
+export function incidentToAlert(incident, { queue = '', url = '', integrationLabels = [] } = {}) {
   const last = latestEvent(incident);
   const status = String(last?.status || 'Open').toLowerCase() === 'resolved' ? 'closed' : 'open';
   const severity = String(last?.severity || '').toLowerCase();
   const attrs = Array.isArray(incident.attributes) ? incident.attributes : [];
   const details = Object.fromEntries(attrs.filter((a) => a?.name && !a.isImage && a.value != null).map((a) => [String(a.name), String(a.value)]));
-  const labels = [...new Set((Array.isArray(incident.labels) ? incident.labels : []).map((l) => String(l ?? '').trim()).filter(Boolean))];
+  // The incident's own labels, then those of its integration (the "edge" chip next to the integration in All Quiet).
+  const labels = [...new Set([...(Array.isArray(incident.labels) ? incident.labels : []), ...integrationLabels].map((l) => String(l ?? '').trim()).filter(Boolean))];
   const owner = (incident.onCallUsers || last?.onCallUsers || []).map((u) => u?.displayName || u?.email).filter(Boolean)[0] || '';
   const snoozedUntil = incident.snoozed?.snoozedUntil;
   const description = String(last?.message || '').trim();
@@ -58,7 +61,7 @@ export function incidentToAlert(incident, { queue = '', url = '' } = {}) {
     snoozed: Boolean(snoozedUntil && Date.parse(snoozedUntil) > Date.now()),
     owner,
     source: String(incident.integration?.displayName || ''),
-    // The incident's labels come after the team names, which is what OpsGenie tags show.
+    // The labels come after the team names, which is what OpsGenie tags show.
     tags: [...new Set([...(incident.teams || []).map((t) => t?.displayName), ...labels])].filter(Boolean),
     labels,
     description,
@@ -99,6 +102,7 @@ export class AllQuietClient {
     this.onAuthError = onAuthError;
     this.onSuccess = onSuccess;
     this.shiftCache = new Map();
+    this.integrationCache = { at: 0, ttl: 0, labels: new Map() };
   }
 
   isConfigured() {
@@ -185,6 +189,33 @@ export class AllQuietClient {
     return results;
   }
 
+  /**
+   * The labels of the inbound integrations as a map of integration id to labels, cached for ten minutes. A token
+   * that may not read integrations (403) or an error leaves the labels out and is asked again after five minutes,
+   * without raising an auth alert: the alerts work without labels.
+   */
+  async integrationLabels(key = this.apiKey) {
+    const cache = this.integrationCache;
+    if (Date.now() - cache.at < cache.ttl) return cache.labels;
+    cache.at = Date.now();
+    cache.ttl = INTEGRATION_RETRY_MS;
+    try {
+      const labels = new Map();
+      for (let offset = 0; offset < 1000; offset += 100) {
+        const res = await this.request(`/inbound-integration/search/list?${new URLSearchParams({ Limit: '100', Offset: String(offset) })}`, { key, timeout: 10_000 });
+        if (!res.ok) return cache.labels;
+        const data = await res.json();
+        for (const i of data.inboundIntegrations || []) if (i?.id && Array.isArray(i.labels) && i.labels.length) labels.set(String(i.id), i.labels);
+        if (!data.hasMore) break;
+      }
+      cache.labels = labels;
+      cache.ttl = INTEGRATION_CACHE_MS;
+    } catch {
+      // Keep the labels of the last good read.
+    }
+    return cache.labels;
+  }
+
   async getAlert(identifier) {
     if (!identifier) throw new Error('Alert identifier is required');
     if (!this.apiKey) throw new Error('All Quiet is not configured (missing API key)');
@@ -192,7 +223,8 @@ export class AllQuietClient {
     if (!res.ok) throw await this.fail(res, 'incident');
     this.onSuccess?.('All Quiet');
     const incident = await res.json();
-    return incidentToAlert(incident, { url: this.alertUrl(incident) });
+    const integrationLabels = (await this.integrationLabels()).get(String(incident.integration?.id || '')) || [];
+    return incidentToAlert(incident, { url: this.alertUrl(incident), integrationLabels });
   }
 
   /**
@@ -228,7 +260,10 @@ export class AllQuietClient {
       const res = await this.request(`/incident/search/list?${q}`, { key, retry: true });
       if (!res.ok) throw await this.fail(res, 'incidents');
       const data = await res.json();
-      for (const incident of data.incidents || []) alerts.push(incidentToAlert(incident, { queue: queueName, url: this.alertUrl(incident) }));
+      const labels = await this.integrationLabels(key);
+      for (const incident of data.incidents || []) {
+        alerts.push(incidentToAlert(incident, { queue: queueName, url: this.alertUrl(incident), integrationLabels: labels.get(String(incident.integration?.id || '')) || [] }));
+      }
       if (!data.hasMore) break;
     }
     this.onSuccess?.('All Quiet');

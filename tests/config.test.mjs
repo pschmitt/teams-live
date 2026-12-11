@@ -131,3 +131,21 @@ test('teams.compact_cards is on by default and only an explicit false turns it o
   assert.equal(write({ compact_cards: true }).teams.compact_cards, true);
   assert.equal(write({ compact_cards: false }).teams.compact_cards, false);
 });
+
+test('gitlab.approve.dashboard.alerts_hidden_labels defaults to none, takes a list or comma separated text', () => {
+  const load = (approve) => {
+    const dir = tmpDir();
+    const configPath = path.join(dir, 'config.json');
+    fs.writeFileSync(configPath, JSON.stringify({ conversations: [{ id: '48:notes', name: 'Notes' }], gitlab: { approve } }));
+    return loadConfig(configPath).gitlab.approve.dashboard.alerts_hidden_labels;
+  };
+  delete process.env.TEAMS_GITLAB_APPROVE_DASHBOARD_ALERTS_HIDDEN_LABELS;
+  assert.deepEqual(load({}), []);
+  assert.deepEqual(load({ dashboard: { alerts_hidden_labels: [' team-a ', 'team-b', '', 'team-a'] } }), ['team-a', 'team-b']);
+  process.env.TEAMS_GITLAB_APPROVE_DASHBOARD_ALERTS_HIDDEN_LABELS = 'team-a, team-b,,';
+  try {
+    assert.deepEqual(load({}), ['team-a', 'team-b']);
+  } finally {
+    delete process.env.TEAMS_GITLAB_APPROVE_DASHBOARD_ALERTS_HIDDEN_LABELS;
+  }
+});

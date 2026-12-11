@@ -550,6 +550,7 @@ async function main() {
               path: apCfg.dashboard.path,
               timeZone: apCfg.dashboard.time_zone,
               push: apCfg.dashboard.push,
+              alertsHiddenLabels: apCfg.dashboard.alerts_hidden_labels,
               // Where a visitor creates a personal key (Settings). Jira's page is on the configured server.
               keyLinks: {
                 jira: jira.baseUrl ? `${jira.baseUrl}/secure/ViewProfile.jspa?selectedTab=com.atlassian.pats.pats-plugin:jira-user-personal-access-tokens` : '',

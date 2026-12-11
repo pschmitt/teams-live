@@ -541,10 +541,12 @@ export function helpdeskSection(state, ctx) {
 const PRIORITY_ORDER = { P1: 1, P2: 2, P3: 3, P4: 4, P5: 5 };
 
 /** "ACK'd by Name" where the ACK button was, for an alert somebody acknowledged (without a name when it is not known). */
-function ackedBy(a) {
+function ackedBy(a, avatars = {}) {
   if (!a.acknowledged || String(a.status || 'open') === 'closed') return '';
-  const text = a.acknowledgedBy ? `ACK'd by ${a.acknowledgedBy}` : "ACK'd";
-  return `<span class="aack" title="${escapeHtml(text)}">${ICONS.check}<span>${escapeHtml(text)}</span></span>`;
+  const who = a.acknowledgedBy ? String(a.acknowledgedBy) : '';
+  const text = who ? `ACK'd by ${who}` : "ACK'd";
+  const label = who ? `<span class="aack-l">ACK&#39;d by </span><span class="aack-n">${personRef(who, avatars)}</span>` : `<span class="aack-l">ACK&#39;d</span>`;
+  return `<span class="aack" title="${escapeHtml(text)}">${ICONS.check}<span class="aack-t">${label}</span></span>`;
 }
 
 /** The labels of an alert (All Quiet: its own and its integration's, like "edge") as chips under its title; they wrap. */
@@ -555,23 +557,58 @@ function alertLabels(a) {
   return `<div class="albl">${labels.slice(0, 6).map((l) => `<span class="lbl">${escapeHtml(l)}</span>`).join('')}${more}</div>`;
 }
 
+/** How many alert rows show before "Show N more" (the rest are in the list, behind the button). */
+const ALERT_ROWS_SHOWN = 12;
+
+/** The labels of an alert as a clean list of strings. */
+const alertLabelList = (a) => (Array.isArray(a.labels) ? a.labels : []).map(String).filter(Boolean);
+
+/**
+ * The label filter of the Alerts card: one toggle per distinct label in the current alerts (and "No label" when some
+ * alert has none). Rule: an alert is hidden when ANY of its labels is switched off; an alert without labels is
+ * hidden only when "No label" is off. The labels in `hidden` (dashboard.alerts_hidden_labels) start switched off
+ * until the visitor makes their own choice, which the page keeps in localStorage and re-applies after each refresh.
+ */
+function alertFilterBar(alerts, hidden) {
+  const counts = new Map();
+  let none = 0;
+  for (const a of alerts) {
+    const ls = alertLabelList(a);
+    if (!ls.length) none += 1;
+    for (const l of new Set(ls)) counts.set(l, (counts.get(l) || 0) + 1);
+  }
+  if (!counts.size) return '';
+  const chip = (key, label, n) => `<button type="button" class="toggle albf" data-albf="${escapeHtml(key)}" aria-pressed="${hidden.has(key) ? 'false' : 'true'}" title="Show or hide the alerts labelled ${escapeHtml(label)}">${escapeHtml(label)}<span class="n">${n}</span></button>`;
+  const chips = [...counts.keys()].sort((x, y) => x.localeCompare(y)).map((l) => chip(l, l, counts.get(l)));
+  if (none) chips.push(chip('', 'No label', none));
+  return `<div class="albar" data-albar data-def="${escapeHtml(JSON.stringify([...hidden]))}"><div class="chips albchips" role="group" aria-label="Filter alerts by label">${chips.join('')}</div><span class="albh" data-albh role="status" hidden><span data-albh-n></span> <button type="button" class="linkbtn" data-albf-all>Show all</button></span></div>`;
+}
+
 export function alertsSection(state, ctx) {
   if (state.error) return `<p class="empty">${escapeHtml(state.error)}</p>`;
   const data = state.data || {};
   const alerts = [...(data.alerts || [])].sort((a, b) => (PRIORITY_ORDER[a.priority] || 9) - (PRIORITY_ORDER[b.priority] || 9));
-  const rows = alerts.slice(0, 12).map((a) => {
+  const hiddenLabels = new Set((Array.isArray(ctx.alertsHiddenLabels) ? ctx.alertsHiddenLabels : []).map(String).filter(Boolean));
+  let hiddenN = 0;
+  let shown = 0;
+  let extra = 0;
+  const rows = alerts.map((a) => {
     const url = webLink(a.url);
     const prio = /^P[1-5]$/.test(a.priority) ? a.priority : 'P?';
     const msg = escapeHtml(a.message || 'Alert');
     const acked = a.acknowledged && !a.acknowledgedBy ? ' · acknowledged' : '';
     const open = /^[A-Za-z0-9-]{1,80}$/.test(String(a.id || '')) ? ` data-alert="${escapeHtml(a.id)}" role="button" tabindex="0" aria-label="${escapeHtml(`${prio} alert: ${a.message || ''}`)}"` : '';
     const sel = open ? `<label class="mrsel" title="Select (Shift+click: a range)"><input type="checkbox" data-asel="${escapeHtml(a.id)}" aria-label="${escapeHtml(`Select alert ${a.tinyId || a.id}`)}"></label>` : '<span></span>';
-    return `<li class="al${a.acknowledged ? ' acked' : ''}"${a.provider === 'allquiet' ? ' data-prov="allquiet"' : ''} data-key="${escapeHtml(a.tinyId || a.id || a.message || '')}"${open}>${sel}<span class="prio prio-${prio.toLowerCase()}">${prio}</span><div><b>${msg}</b><small>${escapeHtml(a.queue || '')}${a.count > 1 ? ` · ${escapeHtml(a.count)}×` : ''} · ${escapeHtml(ago(a.createdAt, ctx.now))}${acked}</small>${alertLabels(a)}</div>${alertActions(a, { close: false }) || ackedBy(a) || '<span></span>'}</li>`;
+    const ls = alertLabelList(a);
+    const off = ls.some((l) => hiddenLabels.has(l));
+    let cls = '';
+    if (off) { cls = ' lf-hide'; hiddenN += 1; } else { shown += 1; if (shown > ALERT_ROWS_SHOWN) { cls = ' al-more'; extra += 1; } }
+    return `<li class="al${a.acknowledged ? ' acked' : ''}${cls}"${a.provider === 'allquiet' ? ' data-prov="allquiet"' : ''} data-key="${escapeHtml(a.tinyId || a.id || a.message || '')}" data-lbls="${escapeHtml(JSON.stringify(ls))}"${open}>${sel}<span class="prio prio-${prio.toLowerCase()}">${prio}</span><div><b>${msg}</b><small>${escapeHtml(a.queue || '')}${a.count > 1 ? ` · ${escapeHtml(a.count)}×` : ''} · ${escapeHtml(ago(a.createdAt, ctx.now))}${acked}</small>${alertLabels(a)}</div>${alertActions(a, { close: false }) || ackedBy(a, ctx.avatars) || '<span></span>'}</li>`;
   });
-  const more = alerts.length > 12 ? `<li class="none">${alerts.length - 12} more in the alerting tool</li>` : '';
   const alertBar = '<div class="mrbulk" data-abulk hidden><b data-abulk-n></b><span class="sp"></span><button type="button" class="btn btn-secondary btn-sm" data-abulk="acknowledge" title="Acknowledge">' + ICONS.check + 'ACK</button><button type="button" class="btn btn-secondary btn-sm" data-abulk="close">' + ICONS.cross + 'Close</button><button type="button" class="btn btn-secondary btn-sm" data-abulk-clear>Clear</button></div>';
-  const list = rows.length ? `${alertBar}<ul class="alist">${rows.join('')}${more}</ul>` : `<p class="empty ok">${ICONS.check}No open alerts.</p>`;
-  return list;
+  const filter = alertFilterBar(alerts, hiddenLabels).replace('data-albh role="status" hidden><span data-albh-n></span>', hiddenN ? `data-albh role="status"><span data-albh-n>${hiddenN} hidden</span>` : 'data-albh role="status" hidden><span data-albh-n></span>');
+  const moreBtn = `<div class="albmore"><button type="button" class="btn btn-secondary btn-sm" data-amore aria-expanded="false"${extra ? '' : ' hidden'}>Show ${extra} more</button></div>`;
+  return rows.length ? `${filter}${alertBar}<ul class="alist">${rows.join('')}</ul>${moreBtn}` : `<p class="empty ok">${ICONS.check}No open alerts.</p>`;
 }
 
 /**
@@ -1409,6 +1446,18 @@ export function personDetail(p, ctx) {
   return { title: name, html };
 }
 
+/** The status of an alert as chips: Open (attention), Acknowledged by Name (green, with a check), Snoozed, or Closed. */
+function alertStateChips(a, avatars = {}) {
+  const status = String(a.status || 'open').toLowerCase();
+  const chips = [];
+  if (status === 'closed') chips.push('<span class="pill pill-ok">Closed</span>');
+  else if (status === 'open') chips.push('<span class="pill pill-warn">Open</span>');
+  else chips.push(`<span class="pill pill-draft">${escapeHtml(status.charAt(0).toUpperCase() + status.slice(1))}</span>`);
+  if (a.acknowledged && status !== 'closed') chips.push(`<span class="pill pill-ok pill-ack">${ICONS.check}<span>${a.acknowledgedBy ? `Acknowledged by ${personRef(a.acknowledgedBy, avatars)}` : 'Acknowledged'}</span></span>`);
+  if (a.snoozed && status !== 'closed') chips.push('<span class="pill pill-draft">Snoozed</span>');
+  return `<span class="dstate">${chips.join('')}</span>`;
+}
+
 /** Acknowledge and Close for an open alert, on its Status row (like Approve on the merge request's Approvals row). */
 function alertActions(a, { close = true } = {}) {
   const id = /^[A-Za-z0-9-]{1,80}$/.test(String(a.id || '')) ? a.id : '';
@@ -1426,7 +1475,7 @@ export function alertDetail(a, ctx) {
     '<div class="dmeta">' +
     facts([
       ['Priority', `<span class="prio prio-${prio.toLowerCase()}">${prio}</span>`],
-      ['Status', `<span class="appr-line"><span>${escapeHtml(`${a.status || 'open'}${a.acknowledged ? `, acknowledged${a.acknowledgedBy ? ` by ${a.acknowledgedBy}` : ''}` : ''}${a.snoozed ? ', snoozed' : ''}`)}</span>${alertActions(a)}</span>`],
+      ['Status', `<span class="appr-line">${alertStateChips(a, ctx.avatars)}${alertActions(a)}</span>`],
       ['Owner', escapeHtml(a.owner || '')],
       ['Count', a.count > 1 ? escapeHtml(`${a.count}×`) : ''],
       ['Source', linkify(a.source || '')],
@@ -1812,7 +1861,10 @@ export const DASHBOARD_CSS = [
   '.dtext.rich{white-space:normal;max-height:none;overflow:visible}.rich>:first-child{margin-top:0}.rich>:last-child{margin-bottom:0}.rich p{margin:.5rem 0}.rich h3,.rich h4,.rich h5,.rich h6{margin:1rem 0 .35rem;font-size:.92rem;font-weight:700}.rich h3{font-size:1rem}.rich ul,.rich ol{margin:.35rem 0;padding-left:1.3rem}.rich li{margin:.15rem 0}',
   '.rich code{font:.85em var(--mono);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 .25rem}.rich pre{font:.8rem/1.45 var(--mono);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.6rem .75rem;overflow:auto;white-space:pre}.rich blockquote{margin:.5rem 0;padding:.1rem .75rem;border-left:3px solid var(--line-strong);color:var(--muted)}',
   '.rich .tbl{overflow-x:auto}.rich table{border-collapse:collapse;font-size:.82rem;margin:.5rem 0}.rich th,.rich td{border:1px solid var(--line);padding:.25rem .5rem;text-align:left;vertical-align:top}.rich th{background:var(--panel)}.rich a{overflow-wrap:anywhere}',
-  '.aack{display:inline-flex;align-items:center;gap:.3rem;justify-self:end;max-width:9.5rem;font-size:.75rem;line-height:1.2;color:var(--muted);text-align:right}.aack svg{flex:none;width:14px;height:14px}.aack span{min-width:0;overflow-wrap:anywhere}',
+  '.aack{display:inline-flex;align-items:center;gap:.3rem;justify-self:end;max-width:11rem;min-width:0;font-size:.75rem;line-height:1.2;color:var(--muted);background:var(--ok-bg);border:1px solid var(--ok);border-radius:999px;padding:.15rem .5rem}.aack>svg{flex:none;display:block;width:14px;height:14px;color:var(--ok);stroke:var(--ok)}.aack-t{display:inline-flex;align-items:center;gap:.25rem;min-width:0;white-space:nowrap}.aack-l{flex:none}.aack-n{display:inline-flex;align-items:center;min-width:0}.aack .pref{font:inherit;color:var(--text);gap:.25rem;min-width:0;max-width:100%;white-space:nowrap}.aack .pref:hover{text-decoration:underline}.aack .av{flex:none;width:16px;height:16px;font-size:.55rem}',
+  '.pill-ack .pref{font:inherit;color:inherit;gap:.25rem;text-align:left}.pill-ack .pref:hover{text-decoration:underline}.pill-ack .av{width:16px;height:16px}',
+  '.pill-ack{display:inline-flex;align-items:center;gap:.3rem;min-width:0;max-width:100%}.pill-ack svg{flex:none;width:14px;height:14px}.pill-ack span{min-width:0;overflow-wrap:anywhere}',
+  '.albar{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .6rem;margin:0 0 .5rem}.albchips{display:flex;flex-wrap:wrap;gap:.3rem;min-width:0}.albf{max-width:100%;overflow-wrap:anywhere}.albh{font-size:.78rem;color:var(--muted)}.albh[hidden],.albmore [hidden]{display:none}.albh .linkbtn{background:none;border:0;padding:0;color:var(--link,inherit);text-decoration:underline;cursor:pointer;font:inherit}.albmore{margin:.5rem 0 0}.al.lf-hide,.alist:not(.all) .al.al-more{display:none}',
   '.albl{display:flex;flex-wrap:wrap;gap:.2rem;margin-top:.2rem}.albl .lbl{margin:0}.lbl{display:inline-block;font-size:.75rem;background:var(--subtle);border:1px solid var(--line);border-radius:999px;padding:0 .5rem;margin:0 .2rem .2rem 0}.drawer .sk{height:12px;border-radius:4px;background:var(--subtle);margin:.6rem 0}',
   '.settled *{animation:none}.settled .tl-new{animation:tl-new 1.6s var(--ease)}.tl-new{animation:tl-new 1.6s var(--ease)}@keyframes tl-new{0%,30%{background:var(--run-bg)}100%{background:transparent}}',
   '.btn-sm{padding:.2rem .6rem;font-size:.82rem;width:auto}.btn-sm .di{width:14px;height:14px}.btn-sm[data-busy]::before{content:"";width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:tl-spin .7s linear infinite}.btn-sm[data-busy] .di{display:none}',
@@ -2035,6 +2087,12 @@ function dinvIssues(ts){ts.forEach(function(t){delete DC['/issue?key='+encodeURI
 var ASEL={},aselLast=null;
 function avis(){return arr(d.querySelectorAll('.alist .al[data-alert]')).filter(function(x){return x.offsetParent!==null})}
 function aselUpdate(){var present={};d.querySelectorAll('.alist .al[data-alert]').forEach(function(x){var k=x.getAttribute('data-alert'),c=x.querySelector('[data-asel]');present[k]=1;if(c)c.checked=!!ASEL[k];x.classList.toggle('selected',!!ASEL[k])});Object.keys(ASEL).forEach(function(k){if(!present[k])delete ASEL[k]});var n=avis().filter(function(x){return ASEL[x.getAttribute('data-alert')]}).length;d.querySelectorAll('[data-abulk]').forEach(function(bar){if(bar.tagName!=='DIV')return;bar.hidden=!n;bar.querySelector('[data-abulk-n]').textContent=n+' selected';bar.querySelectorAll('[data-abulk]').forEach(function(b){b.disabled=!!bulkBusy})})}
+var AMORE=0;
+function alk(){try{var v=JSON.parse(localStorage.getItem('tl-alf'));if(Array.isArray(v))return v.map(String)}catch(e){}return null}
+function alapply(){var bar=d.querySelector('[data-albar]'),ul=d.querySelector('.alist');if(!ul)return;var off=alk();if(!off){try{off=JSON.parse(bar&&bar.getAttribute('data-def')||'[]')}catch(e){off=[]}}var o={};off.forEach(function(x){o[x]=1});if(bar)bar.querySelectorAll('[data-albf]').forEach(function(b){b.setAttribute('aria-pressed',o[b.getAttribute('data-albf')]?'false':'true')});var hid=0,vis=0,more=0;ul.querySelectorAll('.al').forEach(function(r){var ls=[];try{ls=JSON.parse(r.getAttribute('data-lbls')||'[]')}catch(e){}var h=ls.length?ls.some(function(l){return o[l]}):!!o[''];r.classList.toggle('lf-hide',h);if(h){hid++;r.classList.remove('al-more');var k=r.getAttribute('data-alert');if(k)delete ASEL[k]}else{vis++;var m=vis>12;r.classList.toggle('al-more',m);if(m)more++}});ul.classList.toggle('all',!!AMORE);var mb=d.querySelector('[data-amore]');if(mb){mb.hidden=!more;mb.setAttribute('aria-expanded',AMORE?'true':'false');mb.textContent=AMORE?'Show fewer':'Show '+more+' more'}var hn=d.querySelector('[data-albh]');if(hn){hn.hidden=!hid;var n=hn.querySelector('[data-albh-n]');if(n)n.textContent=hid+' hidden'}aselUpdate()}
+function alsave(off){try{localStorage.setItem('tl-alf',JSON.stringify(off))}catch(e){}alapply()}
+d.addEventListener('click',function(e){var f=e.target.closest&&e.target.closest('[data-albf]');if(f){var bar=f.closest('[data-albar]'),off=[];bar.querySelectorAll('[data-albf]').forEach(function(b){var on=b.getAttribute('aria-pressed')==='true';if(b===f)on=!on;if(!on)off.push(b.getAttribute('data-albf'))});alsave(off);return}if(e.target.closest&&e.target.closest('[data-albf-all]')){alsave([]);return}if(e.target.closest&&e.target.closest('[data-amore]')){AMORE=AMORE?0:1;alapply()}});
+alapply();
 function alertAct(id,action){var body=new URLSearchParams();body.set('csrf',csrf.value);body.set('id',id);body.set('action',action);return fetch(B+'/alert-action',{method:'POST',credentials:'same-origin',cache:'no-store',headers:kh({'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'}),body:body.toString()}).then(function(r){return r.json().catch(function(){return {status:'failed',text:'The answer could not be read. Check the alert in the alerting tool.'}})},function(){return {status:'failed',text:'The connection was lost. Check the alert in the alerting tool.'}})}
 function abulk(action,ids){if(bulkBusy)return;ids=ids||avis().filter(function(x){return ASEL[x.getAttribute('data-alert')]}).map(function(x){return x.getAttribute('data-alert')});if(!ids.length)return;if(!online()){toast('You are offline. Try again once you are back online.');return}if(action==='close'&&!window.confirm('Close '+ids.length+' alert'+(ids.length>1?'s':'')+'?'))return;bulkBusy=1;busy++;aselUpdate();var ok=0,i=0,last='';(function next(){if(i>=ids.length){bulkBusy=0;busy--;ASEL={};aselUpdate();toast(ids.length===1?last:(action==='close'?'Closed ':'Acknowledged ')+ok+' of '+ids.length+' alerts.');ids.forEach(function(x){delete DC['/alert?id='+encodeURIComponent(x)]});dsave();setTimeout(refresh,1200);return}alertAct(ids[i++],action).then(function(r){last=r.text||'';if(r.status==='done'||r.status==='pending')ok++;next()})})()}
 d.addEventListener('click',function(e){var c=e.target.closest&&e.target.closest('[data-asel]');if(!c)return;var k=c.getAttribute('data-asel');if(e.shiftKey&&aselLast&&aselLast!==k){var keys=avis().map(function(x){return x.getAttribute('data-alert')}),a=keys.indexOf(aselLast),b=keys.indexOf(k);if(a>=0&&b>=0){var on=c.checked;keys.slice(Math.min(a,b),Math.max(a,b)+1).forEach(function(x){if(on)ASEL[x]=1;else delete ASEL[x]})}}aselLast=k},true);
@@ -2047,7 +2105,7 @@ var selLast=null;
 d.addEventListener('click',function(e){var c=e.target.closest&&e.target.closest('[data-sel]');if(!c)return;var k=c.getAttribute('data-sel');if(e.shiftKey&&selLast&&selLast!==k){var keys=arr(d.querySelectorAll('.mrlist .mrrow[data-mr]:not(.mrrow-github)')).filter(function(r){return r.offsetParent!==null}).map(function(r){return r.getAttribute('data-mr')}),a=keys.indexOf(selLast),b=keys.indexOf(k);if(a>=0&&b>=0){var on=c.checked;keys.slice(Math.min(a,b),Math.max(a,b)+1).forEach(function(x){if(on)SEL[x]=1;else delete SEL[x]})}}selLast=k},true);
 d.addEventListener('change',function(e){var c=e.target.closest&&e.target.closest('[data-sel]');if(!c)return;var k=c.getAttribute('data-sel');if(c.checked)SEL[k]=1;else delete SEL[k];selUpdate()});
 function redetail(ref){if(!dr||dr.hidden||!dkey||dkey[0]!=='mr'||dkey[1]!==ref)return;var n=dreq,body=dr.querySelector('[data-drawer-body]');dget('/mr?ref='+encodeURIComponent(ref),true).then(function(x){if(!x||n!==dreq||dr.hidden)return;var st=body.scrollTop;body.innerHTML=x.html||'';body.scrollTop=st}).catch(function(){})}
-function refresh(){if((document.hidden&&!(non()&&!npush))||busy)return;var rb=document.querySelector('[data-refresh]');if(rb)rb.classList.add('busy');fetch(B+'/data',{credentials:'same-origin',cache:'no-store',headers:kh()}).then(function(r){if(leaving)return null;nc=!!r.headers.get('X-TL-From-Cache');net(!nc&&r.status<500,nc?'the saved copy (the server did not answer)':'HTTP '+r.status);if(r.status===401){forget();var u=document.getElementById('dash-updated');if(u)u.textContent='Signed out';if(rb)rb.title='Signed out. Reload the page to sign in again.';return null}return r.ok?r.json().catch(function(e){if(!leaving)net(false,'reading the answer failed: '+(e&&e.message));return null}):null},function(e){if(!leaving)net(false,'no answer: '+(e&&e.message));return null}).then(function(x){if(!x||busy||leaving)return;if(x.events&&!nc)nupdate(x.events);var s=x.sections||{};for(var k in s){var e=document.querySelector('[data-sec-body="'+k+'"]');if(!e||e.innerHTML===s[k])continue;var old={};e.querySelectorAll('[data-key]').forEach(function(n){old[n.getAttribute('data-key')]=1});var had=Object.keys(old).length;e.classList.add('settled');e.innerHTML=s[k];if(k==='sprint'||k==='daily')dailyApply();if(k==='sprint'){smn();tselUpdate()}if(k==='mrs'){mrn();pfIdle();selUpdate()}else if(k==='alerts'||k==='oncall'||k==='leave'){pfIdle();if(k==='alerts')aselUpdate()}if(had)e.querySelectorAll('[data-key]').forEach(function(n){if(!old[n.getAttribute('data-key')])n.classList.add('tl-new')})}var c=x.counts||{};for(var n in c){document.querySelectorAll('[data-count="'+n+'"]').forEach(function(el){el.textContent=c[n];el.hidden=!c[n]})}if(x.csrf){csrf.value=x.csrf;document.querySelectorAll('[data-csrf]').forEach(function(i){i.value=x.csrf})}var u=document.getElementById('dash-updated');if(u&&x.updated){u.textContent=x.updated;if(rb)rb.title='Updated '+x.updated+', refreshes every minute. Click to refresh now.'}mark()}).catch(function(err){d.setAttribute('data-refresh-error',String(err&&err.message||err).slice(0,200))}).then(function(){if(rb)rb.classList.remove('busy')})}
+function refresh(){if((document.hidden&&!(non()&&!npush))||busy)return;var rb=document.querySelector('[data-refresh]');if(rb)rb.classList.add('busy');fetch(B+'/data',{credentials:'same-origin',cache:'no-store',headers:kh()}).then(function(r){if(leaving)return null;nc=!!r.headers.get('X-TL-From-Cache');net(!nc&&r.status<500,nc?'the saved copy (the server did not answer)':'HTTP '+r.status);if(r.status===401){forget();var u=document.getElementById('dash-updated');if(u)u.textContent='Signed out';if(rb)rb.title='Signed out. Reload the page to sign in again.';return null}return r.ok?r.json().catch(function(e){if(!leaving)net(false,'reading the answer failed: '+(e&&e.message));return null}):null},function(e){if(!leaving)net(false,'no answer: '+(e&&e.message));return null}).then(function(x){if(!x||busy||leaving)return;if(x.events&&!nc)nupdate(x.events);var s=x.sections||{};for(var k in s){var e=document.querySelector('[data-sec-body="'+k+'"]');if(!e||e.innerHTML===s[k])continue;var old={};e.querySelectorAll('[data-key]').forEach(function(n){old[n.getAttribute('data-key')]=1});var had=Object.keys(old).length;e.classList.add('settled');e.innerHTML=s[k];if(k==='sprint'||k==='daily')dailyApply();if(k==='sprint'){smn();tselUpdate()}if(k==='mrs'){mrn();pfIdle();selUpdate()}else if(k==='alerts'||k==='oncall'||k==='leave'){pfIdle();if(k==='alerts')alapply()}if(had)e.querySelectorAll('[data-key]').forEach(function(n){if(!old[n.getAttribute('data-key')])n.classList.add('tl-new')})}var c=x.counts||{};for(var n in c){document.querySelectorAll('[data-count="'+n+'"]').forEach(function(el){el.textContent=c[n];el.hidden=!c[n]})}if(x.csrf){csrf.value=x.csrf;document.querySelectorAll('[data-csrf]').forEach(function(i){i.value=x.csrf})}var u=document.getElementById('dash-updated');if(u&&x.updated){u.textContent=x.updated;if(rb)rb.title='Updated '+x.updated+', refreshes every minute. Click to refresh now.'}mark()}).catch(function(err){d.setAttribute('data-refresh-error',String(err&&err.message||err).slice(0,200))}).then(function(){if(rb)rb.classList.remove('busy')})}
 var pal=document.querySelector('[data-palette]'),pin=pal&&pal.querySelector('[data-pal-in]'),plist=pal&&pal.querySelector('[data-pal-list]'),pall=[],pshow=[],psel=0,plast=null;
 function palItems(){var it=[];[['overview','Overview'],['mrs','Merge requests'],['sprint','Ticketing'],['alerts','Alerts'],['meetings','Calendar'],['settings','Settings']].forEach(function(v){it.push({g:'Go to',i:v[0],t:v[1],run:function(){view(v[0])}})});
 it.push({g:'Actions',i:'refresh',t:'Refresh now',run:function(){refresh()}});it.push({g:'Actions',i:'bell',t:(non()?'Turn off':'Turn on')+' desktop notifications',run:function(){nmaster(!non())}});it.push({g:'Actions',i:'edit',t:editing()?'Finish customizing the layout':'Customize the layout',run:function(){setEdit(!editing())}});it.push({g:'Actions',i:'collapse',t:(d.classList.contains('collapsed')?'Expand':'Collapse')+' the sidebar',run:function(){collapse(!d.classList.contains('collapsed'))}});it.push({g:'Actions',i:'hide',t:(d.getAttribute('data-nodraft')==='1'?'Show':'Hide')+' draft merge requests',run:function(){nodraft(d.getAttribute('data-nodraft')!=='1')}});it.push({g:'Actions',i:'undo',t:'Reset the layout',run:function(){try{localStorage.removeItem(lk())}catch(x){}applyL(readL());toast('Layout reset')}});

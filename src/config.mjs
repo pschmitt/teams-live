@@ -335,6 +335,8 @@ export function loadConfig(configPath) {
   gitlab.webhook = webhook;
 
   const rawApprove = fileConfig.gitlab?.approve ?? {};
+  // A list from the file, or comma separated text (environment): trimmed, without empty entries or duplicates.
+  const parseLabelList = (value) => [...new Set((Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : []).map((x) => String(x).trim()).filter(Boolean))];
   const envBool = (value) => (value === undefined ? undefined : value === 'true' || value === '1');
   const approve = {
     enable: Boolean(rawApprove.enable ?? envBool(process.env.TEAMS_GITLAB_APPROVE_ENABLE) ?? false),
@@ -371,6 +373,9 @@ export function loadConfig(configPath) {
       time_zone: (getString(rawApprove.dashboard?.time_zone) || process.env.TEAMS_GITLAB_APPROVE_DASHBOARD_TIME_ZONE || 'Europe/Berlin').trim(),
       // Push notifications (Web Push) to the browsers that switch them on, also while the dashboard is closed. On by default.
       push: (rawApprove.dashboard?.push ?? envBool(process.env.TEAMS_GITLAB_APPROVE_DASHBOARD_PUSH) ?? true) !== false,
+      // Alert labels that are switched off in the Alerts card's label filter until a visitor changes the choice (kept in
+      // their browser). A list in the file, or comma separated in the environment.
+      alerts_hidden_labels: parseLabelList(rawApprove.dashboard?.alerts_hidden_labels ?? process.env.TEAMS_GITLAB_APPROVE_DASHBOARD_ALERTS_HIDDEN_LABELS),
     },
   };
   for (const removed of ['owner_users', 'owner_users_file', 'user_header', 'proxy_secret', 'proxy_secret_file', 'proxy_secret_header']) {

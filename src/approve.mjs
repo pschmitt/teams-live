@@ -727,7 +727,7 @@ export class ApproveServer {
     // The dashboard: on only with GitLab sign-in and a group whose members may see it.
     // `sources` are the bot's own readers: {sprint, alerts, meetings}, each () => Promise.
     this.dashboard = dashboard?.enable && dashboard.group && this.oauth
-      ? { group: String(dashboard.group), sources: dashboard.sources || {}, keyLinks: dashboard.keyLinks || {}, timeZone: dashboard.timeZone || 'Europe/Berlin', push: dashboard.push !== false }
+      ? { group: String(dashboard.group), sources: dashboard.sources || {}, keyLinks: dashboard.keyLinks || {}, timeZone: dashboard.timeZone || 'Europe/Berlin', push: dashboard.push !== false, alertsHiddenLabels: Array.isArray(dashboard.alertsHiddenLabels) ? dashboard.alertsHiddenLabels.map(String) : [] }
       : null;
     // Where the dashboard is served: its own public path on the same host (e.g. `/dashboard`) or below the base path.
     const ownPath = typeof dashboard?.path === 'string' ? dashboard.path.trim().replace(/\/+$/, '') : '';
@@ -2443,7 +2443,7 @@ export class ApproveServer {
         if (uri) avatars[p.name] = uri;
       } catch { /* initials */ }
     }
-    return { username: session.user.username, name: session.user.name, host: this.gitlabHost, avatars, now: this.now(), timeZone: this.dashboard.timeZone, merge: this.mergeEnabled, keyLinks: this.dashboard.keyLinks };
+    return { username: session.user.username, name: session.user.name, host: this.gitlabHost, avatars, now: this.now(), timeZone: this.dashboard.timeZone, merge: this.mergeEnabled, keyLinks: this.dashboard.keyLinks, alertsHiddenLabels: this.dashboard.alertsHiddenLabels };
   }
 
   dashboardUpdated(at) {

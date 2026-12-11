@@ -275,12 +275,18 @@ test('an acknowledged alert says ACK\'d by whom, where the button was; an open o
     { id: 'a2', message: 'Taken', priority: 'P1', queue: 'On-Call', acknowledged: true, acknowledgedBy: 'Alice <Example>' },
     { id: 'a3', message: 'Taken, nobody known', priority: 'P3', queue: 'On-Call', acknowledged: true },
   ] } }, ctx);
-  assert.match(html, /<span class="aack" title="ACK&#39;d by Alice &lt;Example&gt;">[\s\S]*?<span>ACK&#39;d by Alice &lt;Example&gt;<\/span><\/span>/);
+  assert.match(html, /<span class="aack" title="ACK&#39;d by Alice &lt;Example&gt;">[\s\S]*?<span class="aack-l">ACK&#39;d by <\/span><span class="aack-n"><button type="button" class="pref" data-person="Alice &lt;Example&gt;" title="About Alice &lt;Example&gt;"><(?:img|span)[^>]*class="av[^>]*>[\s\S]*?Alice &lt;Example&gt;<\/button><\/span><\/span><\/span>/, 'avatar and a person button inside the pill');
   assert.match(html, /<span class="aack" title="ACK&#39;d">/);
   assert.equal(html.match(/data-aact="acknowledge"/g).length, 1, 'only the open alert has an ACK button');
   const named = alertsSection({ data: { alerts: [{ id: 'a2', message: 'Taken', priority: 'P1', queue: 'On-Call', acknowledged: true, acknowledgedBy: 'Alice Example' }] } }, ctx);
   assert.doesNotMatch(named, /· acknowledged/, 'the line under the title no longer repeats a named ack');
-  assert.match(alertDetail({ id: 'a2', message: 'Taken', priority: 'P1', status: 'open', acknowledged: true, acknowledgedBy: 'Alice Example' }, ctx).html, /open, acknowledged by Alice Example/);
+  const detail = alertDetail({ id: 'a2', message: 'Taken', priority: 'P1', status: 'open', acknowledged: true, acknowledgedBy: 'Alice <Example>' }, ctx).html;
+  assert.match(detail, /<span class="pill pill-warn">Open<\/span><span class="pill pill-ok pill-ack">[\s\S]*?<span>Acknowledged by <button type="button" class="pref" data-person="Alice &lt;Example&gt;"[\s\S]*?Alice &lt;Example&gt;<\/button><\/span><\/span>/);
+  assert.match(alertDetail({ id: 'a3', message: 'm', status: 'open', acknowledged: true }, ctx).html, /<span>Acknowledged<\/span>/);
+  const closed = alertDetail({ id: 'a4', message: 'm', status: 'closed', acknowledged: true, acknowledgedBy: 'Alice Example' }, ctx).html;
+  assert.match(closed, /<span class="pill pill-ok">Closed<\/span>/);
+  assert.doesNotMatch(closed, /Acknowledged/);
+  assert.match(detail, /data-aact="acknowledge"|data-aact="close"/, 'the action buttons stay on the Status row');
 });
 
 test('alerts show their labels as wrapping chips under the title, escaped and capped', () => {
@@ -293,6 +299,66 @@ test('alerts show their labels as wrapping chips under the title, escaped and ca
   assert.match(html, /<span class="lbl" title="l7, l8">\+2<\/span>/);
   assert.equal(html.match(/class="albl"/g).length, 1);
 });
+test('alerts: every row renders, the extra ones behind a Show N more button', () => {
+  const ctx = { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC' };
+  const alerts = Array.from({ length: 15 }, (_, i) => ({ id: `a${i}`, message: `Alert ${i}`, priority: 'P3', queue: 'Q' }));
+  const html = alertsSection({ data: { alerts } }, ctx);
+  assert.equal(html.match(/<li class="al/g).length, 15, 'no row is dropped');
+  assert.equal(html.match(/<li class="al[^"]* al-more"/g).length, 3, 'rows past the twelfth are marked');
+  assert.match(html, /data-amore aria-expanded="false">Show 3 more</);
+  assert.doesNotMatch(html, /more in the alerting tool/);
+  const few = alertsSection({ data: { alerts: alerts.slice(0, 5) } }, ctx);
+  assert.match(few, /data-amore aria-expanded="false" hidden>/);
+});
+
+test('alerts: label filter is built from the labels in the data, escaped, with No label only when needed', () => {
+  const ctx = { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC' };
+  const labeled = alertsSection({ data: { alerts: [
+    { id: 'a1', message: 'One', priority: 'P1', labels: ['team-b', '<i>x</i>'] },
+    { id: 'a2', message: 'Two', priority: 'P2', labels: ['team-a'] },
+    { id: 'a3', message: 'Three', priority: 'P3', labels: ['team-a'] },
+  ] } }, ctx);
+  assert.match(labeled, /data-albf="&lt;i&gt;x&lt;\/i&gt;"/);
+  assert.match(labeled, /data-albf="team-a" aria-pressed="true"[^>]*>team-a<span class="n">2<\/span>/);
+  assert.match(labeled, /data-albf="team-b" aria-pressed="true"/);
+  assert.doesNotMatch(labeled, /data-albf=""/, 'no No-label chip without unlabelled alerts');
+  assert.doesNotMatch(labeled, /<i>x/);
+  assert.match(labeled, /data-lbls="\[&quot;team-b&quot;,&quot;&lt;i&gt;x&lt;\/i&gt;&quot;\]"/);
+  const mixed = alertsSection({ data: { alerts: [{ id: 'a1', message: 'One', priority: 'P1', labels: ['team-a'] }, { id: 'a2', message: 'Two', priority: 'P1' }] } }, ctx);
+  assert.match(mixed, /data-albf="" aria-pressed="true"[^>]*>No label<span class="n">1<\/span>/);
+  const none = alertsSection({ data: { alerts: [{ id: 'a1', message: 'One', priority: 'P1' }] } }, ctx);
+  assert.doesNotMatch(none, /data-albar/, 'no filter without any label');
+});
+
+test('alerts: labels from the config start switched off; an alert with any off label is hidden and counted', () => {
+  const alerts = [
+    { id: 'a1', message: 'Both', priority: 'P1', labels: ['team-a', 'team-b'] },
+    { id: 'a2', message: 'Only b', priority: 'P2', labels: ['team-b'] },
+    { id: 'a3', message: 'Only a', priority: 'P3', labels: ['team-a'] },
+    { id: 'a4', message: 'Plain', priority: 'P4' },
+  ];
+  const html = alertsSection({ data: { alerts } }, { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC', alertsHiddenLabels: ['team-b', 'unused'] });
+  assert.match(html, /data-albf="team-a" aria-pressed="true"/);
+  assert.match(html, /data-albf="team-b" aria-pressed="false"/);
+  assert.match(html, /data-def="\[&quot;team-b&quot;,&quot;unused&quot;\]"/);
+  const row = (id) => html.match(new RegExp(`<li class="al[^"]*"[^>]*data-alert="${id}"`))[0];
+  assert.match(row('a1'), /lf-hide/);
+  assert.match(row('a2'), /lf-hide/);
+  assert.doesNotMatch(row('a3'), /lf-hide/);
+  assert.doesNotMatch(row('a4'), /lf-hide/);
+  assert.match(html, /data-albh role="status"><span data-albh-n>2 hidden<\/span> <button type="button" class="linkbtn" data-albf-all>Show all/);
+  const plain = alertsSection({ data: { alerts } }, { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC' });
+  assert.doesNotMatch(plain, /lf-hide"/);
+  assert.match(plain, /data-albh role="status" hidden>/);
+});
+
+test('alerts: the page script applies the label filter, keeps it in localStorage and re-applies it after a refresh', () => {
+  const script = dashboardScript('/dashboard');
+  assert.match(script, /localStorage\.getItem\('tl-alf'\)/);
+  assert.match(script, /if\(k==='alerts'\)alapply\(\)/);
+  assert.match(script, /\[data-albf\]/);
+});
+
 test('sections: links stay on their hosts, failures read plainly', () => {
   assert.equal(webLink('javascript:alert(1)'), '');
   assert.equal(webLink('https://teams.example.com/x'), 'https://teams.example.com/x');
@@ -945,7 +1011,7 @@ test('alerts can be acknowledged and closed from the dashboard: only those it sh
     assert.deepEqual(acted, [{ id: 'abc-123', action: 'acknowledge', user: 'Alice Example', note: 'Acknowledged from the teams-live dashboard by Alice Example.' }]);
   });
   const panel = alertDetail({ id: 'abc-123', message: 'm', status: 'open', acknowledged: false }, { avatars: {} }).html;
-  assert.match(panel, /<dt>Status<\/dt><dd><span class="appr-line"><span>open<\/span><span class="aacts"><button[^>]*data-aact="acknowledge" data-aid="abc-123" title="Acknowledge"><svg[\s\S]*?<\/svg><span class="bl">ACK<\/span><\/button><button[^>]*data-aact="close"[^>]*><svg[\s\S]*?<\/svg><span class="bl">Close/, 'on the Status row, with icons');
+  assert.match(panel, /<dt>Status<\/dt><dd><span class="appr-line"><span class="dstate"><span class="pill pill-warn">Open<\/span><\/span><span class="aacts"><button[^>]*data-aact="acknowledge" data-aid="abc-123" title="Acknowledge"><svg[\s\S]*?<\/svg><span class="bl">ACK<\/span><\/button><button[^>]*data-aact="close"[^>]*><svg[\s\S]*?<\/svg><span class="bl">Close/, 'on the Status row, with icons');
   assert.doesNotMatch(alertDetail({ id: 'abc-123', message: 'm', status: 'closed' }, { avatars: {} }).html, /data-aact/, 'nothing to do on a closed alert');
 });
 

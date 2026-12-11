@@ -77,6 +77,13 @@ test('the labels of an incident\'s integration are tags too, read once and cache
   } finally { globalThis.fetch = original; }
 });
 
+test('the description is the integration\'s text, not a person\'s acknowledgement or comment', () => {
+  const ev = (message, ts, user) => ({ severity: 'Warning', status: 'Open', message, modification: { timestamp: ts, intent: user ? 'Investigated' : 'Created', ...(user ? { user: { displayName: user } } : {}) } });
+  const a = incidentToAlert(incident({ events: [ev('Acknowledged by Alice Example (teams-live dashboard)', '2026-12-22T08:10:00Z', 'Alice Example'), ev('Disk is 91% full', '2026-12-22T08:00:00Z', null)] }), {});
+  assert.equal(a.description, 'Disk is 91% full');
+  assert.equal(incidentToAlert(incident({ events: [ev('Acknowledged by Alice Example (teams-live dashboard)', '2026-12-22T08:10:00Z', 'Alice Example')] }), {}).description, '');
+});
+
 test('an acknowledged incident says who acknowledged it: the visitor of a dashboard ack, else the event\'s user', () => {
   const ev = (intent, message, user, ts) => ({ severity: 'Warning', status: 'Open', message, modification: { timestamp: ts, intent, ...(user ? { user: { displayName: user } } : {}) } });
   const acked = (...events) => incidentToAlert(incident({ unattended: false, events }), {});
@@ -120,6 +127,39 @@ test('fetchOnDuty answers the lowest tier', async () => {
     { user: { email: 'alice@example.com' }, availabilities: [{ tier: 1 }] },
   ] });
   try { assert.deepEqual(await c.fetchOnDuty('k', 't'), ['alice@example.com']); } finally { globalThis.fetch = original; }
+});
+
+test('support as a schedule and an integration of the on-call team: duty and alerts are told apart', async () => {
+  const c = new AllQuietClient({ api_key: 'k', on_call_team_id: 'team-1', support_schedule: 'support', support_integration: 'support' });
+  assert.equal(c.supportKey, 'k');
+  const original = globalThis.fetch;
+  const day = (segments) => ({ date: '2026-12-11', segments });
+  globalThis.fetch = async (url, o) => {
+    const u = String(url);
+    if (u.includes('/inbound-integration/')) return Response.json({ inboundIntegrations: [], hasMore: false });
+    if (u.includes('/incident/search/list')) return Response.json({ incidents: [incident({ integration: { id: 'i1', displayName: 'cks-oncall' } }), incident({ id: 'other', integration: { id: 'i2', displayName: 'cks-support' } })], hasMore: false });
+    if (u.includes('/team-membership/search/list')) return Response.json({ teamMemberships: [{ id: 'm1', userId: 'u1' }, { id: 'm2', userId: 'u2' }], hasMore: false });
+    if (u.endsWith('/user/u1')) return Response.json({ email: 'oncall@example.com' });
+    if (u.endsWith('/user/u2')) return Response.json({ email: 'support@example.com' });
+    if (u.endsWith('/preview')) {
+      return Response.json({ timeZoneId: 'UTC', schedules: [
+        { tierIndex: 0, scheduleIndex: 0, displayName: null, days: [day([{ end: '12:00', members: [{ teamMembershipId: 'm2' }] }, { start: '12:00', members: [{ teamMembershipId: 'm1' }] }])] },
+        { tierIndex: 0, scheduleIndex: 1, displayName: 'Support (business hours)', days: [day([{ start: '09:00', end: '17:00', members: [{ teamMembershipId: 'm2' }] }])] },
+      ] });
+    }
+    if (u.includes('/team-escalations/')) return Response.json({ teamId: 'team-1', tierSettings: {}, escalationTiers: [] });
+    throw new Error(`unexpected ${u}`);
+  };
+  try {
+    const noon = new Date('2026-12-11T13:00:00Z');
+    assert.deepEqual(await c.fetchOnDuty('k', 'team-1', { at: noon }), ['oncall@example.com'], 'the support rotation is not on call');
+    assert.deepEqual(await c.fetchOnDuty('k', 'team-1', { at: noon, support: true }), ['support@example.com']);
+    assert.deepEqual(await c.fetchOnDuty('k', 'team-1', { at: new Date('2026-12-11T18:00:00Z'), support: true }), [], 'outside business hours nobody is on support');
+    const support = await c.fetchQueueAlerts('k', 'Support');
+    const onCall = await c.fetchQueueAlerts('k', 'On-Call');
+    assert.deepEqual(support.map((a) => a.queue + ':' + a.source), ['Support:cks-support']);
+    assert.deepEqual(onCall.map((a) => a.queue + ':' + a.source), ['On-Call:cks-oncall']);
+  } finally { globalThis.fetch = original; }
 });
 
 test('alertAction acknowledges with the incident\'s own investigate intent and closes with Resolved', async () => {

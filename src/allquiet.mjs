@@ -8,6 +8,8 @@ import './test-guard.mjs';
  *
  * Mapping:
  * - A queue (On-Call, Support, EDGE) is an All Quiet team: `on_call_team_id`, `support_team_id`, `edge_team_id`.
+ *   Support may instead share the on-call team: `support_schedule` names its rotation and `support_integration` its
+ *   alert source (case-insensitive patterns); the on-call people and alerts are then all the others.
  *   One API key (an organization key or a personal access token) reads all of them.
  * - Severity Critical / Warning / Minor is P1 / P3 / P5. Status Open / Resolved is open / closed.
  * - Acknowledged is the incident's `unattended` flag turned around ("Investigate" attends it).
@@ -25,6 +27,7 @@ const SEVERITY_PRIORITY = { critical: 'P1', warning: 'P3', minor: 'P5' };
 const SHIFT_STEP_MS = 12 * 3600 * 1000;
 const SHIFT_PRECISION_MS = 15 * 60 * 1000;
 const SHIFT_CACHE_MS = 30 * 60 * 1000;
+const ESCALATION_CACHE_MS = 10 * 60 * 1000;
 const INTEGRATION_CACHE_MS = 10 * 60 * 1000;
 const INTEGRATION_RETRY_MS = 5 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -69,7 +72,11 @@ export function incidentToAlert(incident, { queue = '', url = '', integrationLab
   const labels = [...new Set([...(Array.isArray(incident.labels) ? incident.labels : []), ...integrationLabels].map((l) => String(l ?? '').trim()).filter(Boolean))];
   const owner = (incident.onCallUsers || last?.onCallUsers || []).map((u) => u?.displayName || u?.email).filter(Boolean)[0] || '';
   const snoozedUntil = incident.snoozed?.snoozedUntil;
-  const description = String(last?.message || '').trim();
+  // The text of the alert is the latest message the integration sent; a person's acknowledgement or comment is not.
+  const fromSystem = (Array.isArray(incident.events) ? incident.events : [])
+    .filter((e) => e?.message && !e.modification?.user)
+    .sort((a, b) => (Date.parse(b.modification?.timestamp || '') || 0) - (Date.parse(a.modification?.timestamp || '') || 0))[0];
+  const description = String(fromSystem?.message || '').trim();
   return {
     id: String(incident.id || ''),
     message: String(incident.title || ''),
@@ -101,6 +108,8 @@ export class AllQuietClient {
     on_call_team_id = '',
     support_team_id = '',
     edge_team_id = '',
+    support_schedule = '',
+    support_integration = '',
     base_url = 'https://allquiet.app',
     web_base_url = '',
     onAuthError = null,
@@ -111,13 +120,20 @@ export class AllQuietClient {
     this.apiKey = api_key || '';
     this.baseUrl = (base_url || 'https://allquiet.app').replace(/\/+$/, '');
     this.webBaseUrl = (web_base_url || this.baseUrl).replace(/\/+$/, '');
-    this.teamIds = { 'On-Call': on_call_team_id, Support: support_team_id, EDGE: edge_team_id };
+    // Support without a team of its own: a schedule (rotation) and an integration (alert source) of the on-call
+    // team, both found by a case-insensitive pattern on their names.
+    const pattern = (v) => (String(v || '').trim() ? new RegExp(String(v).trim(), 'i') : null);
+    this.supportSchedule = support_team_id ? null : pattern(support_schedule);
+    this.supportIntegration = support_team_id ? null : pattern(support_integration);
+    const sharedSupport = on_call_team_id && (this.supportSchedule || this.supportIntegration) ? on_call_team_id : '';
+    this.teamIds = { 'On-Call': on_call_team_id, Support: support_team_id || sharedSupport, EDGE: edge_team_id };
     // The same names the notices and the dashboard use for OpsGenie: a queue's "key" is set when the queue has a team.
     this.onCallKey = on_call_team_id ? this.apiKey : '';
-    this.supportKey = support_team_id ? this.apiKey : '';
+    this.supportKey = this.teamIds.Support ? this.apiKey : '';
     this.edgeKey = edge_team_id ? this.apiKey : '';
     this.onCallScheduleId = on_call_team_id;
-    this.supportScheduleId = support_team_id;
+    this.supportScheduleId = this.teamIds.Support;
+    this.escalationCache = new Map();
     this.onAuthError = onAuthError;
     this.onSuccess = onSuccess;
     this.shiftCache = new Map();
@@ -290,12 +306,106 @@ export class AllQuietClient {
       if (!data.hasMore) break;
     }
     this.onSuccess?.('All Quiet');
+    // One team for both queues: the support integration's alerts are Support, the others On-Call.
+    if (this.supportIntegration && this.teamIds.Support === this.teamIds['On-Call']) {
+      const isSupport = (a) => this.supportIntegration.test(a.source || '');
+      return alerts.filter((a) => (queueName === 'Support') === isSupport(a)).map((a) => ({ ...a, queue: queueName }));
+    }
     return alerts;
   }
 
+  /** The escalation policy of a team and its members (membership id to address), cached for ten minutes. */
+  async escalation(key, teamId) {
+    const cacheKey = `${teamId}:${key.slice(-6)}`;
+    const hit = this.escalationCache.get(cacheKey);
+    if (hit && Date.now() - hit.at < ESCALATION_CACHE_MS) return hit.value;
+    // The calls of one refresh (on call, support, their shifts) share one request.
+    const value = this.loadEscalation(key, teamId);
+    this.escalationCache.set(cacheKey, { at: Date.now(), value });
+    value.catch(() => this.escalationCache.delete(cacheKey));
+    return value;
+  }
+
+  async loadEscalation(key, teamId) {
+    const res = await this.request(`/team-escalations/${encodeURIComponent(teamId)}`, { key, timeout: 10_000, retry: true });
+    if (!res.ok) throw await this.fail(res, 'escalation policy');
+    const policy = await res.json();
+    const people = new Map();
+    for (let offset = 0; offset < 1000; offset += 100) {
+      const m = await this.request(`/team-membership/search/list?${new URLSearchParams({ TeamIds: teamId, Limit: '100', Offset: String(offset) })}`, { key, timeout: 10_000 });
+      if (!m.ok) throw await this.fail(m, 'team memberships');
+      const data = await m.json();
+      for (const t of data.teamMemberships || []) people.set(String(t.id), String(t.userId));
+      if (!data.hasMore) break;
+    }
+    const users = new Map();
+    const wanted = [...new Set(people.values())];
+    for (let i = 0; i < wanted.length; i += 5) {
+      await Promise.all(wanted.slice(i, i + 5).map(async (id) => {
+        const u = await this.request(`/user/${encodeURIComponent(id)}`, { key, timeout: 10_000 });
+        if (u.ok) { const d = await u.json(); users.set(id, d.email || d.displayName || ''); }
+      }));
+    }
+    return { policy, address: (membershipId) => users.get(people.get(String(membershipId))) || '', preview: null, zone: '' };
+  }
+
+  /**
+   * Who is on duty at `at` in the schedules of a team's escalation policy, read from the policy's own preview:
+   * the people of the schedules whose name matches the support pattern (`support: true`) or of all the others (the
+   * first tier with anyone). The preview's times are in the team's time zone.
+   */
+  async fetchScheduleDuty(key, teamId, { at = null, support = false } = {}) {
+    const esc = await this.escalation(key, teamId);
+    const when = at ? new Date(at) : new Date();
+    const local = (z) => Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: z, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(when).map((x) => [x.type, x.value]));
+    let first = local(esc.zone || 'UTC');
+    let date = `${first.year}-${first.month}-${first.day}`;
+    // One preview covers four weeks, so the shift search below does not ask All Quiet again for every moment.
+    let preview = esc.preview && date >= esc.preview.from && date <= esc.preview.to ? await esc.preview.data : null;
+    if (!preview) {
+      const to = new Date(Date.parse(`${date}T00:00:00Z`) + 27 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+      const body = { start: date, end: to, escalationTiers: esc.policy.escalationTiers, tierSettings: esc.policy.tierSettings };
+      const data = (async () => {
+        const res = await this.request(`/team-escalations/${encodeURIComponent(teamId)}/preview`, { key, method: 'POST', body, timeout: 20_000, retry: true });
+        if (!res.ok) throw await this.fail(res, 'on-call preview');
+        return res.json();
+      })();
+      esc.preview = { from: date, to, data };
+      data.catch(() => { if (esc.preview?.data === data) esc.preview = null; });
+      preview = await data;
+      if (preview.timeZoneId && preview.timeZoneId !== esc.zone) {
+        esc.zone = preview.timeZoneId;
+        first = local(esc.zone);
+        date = `${first.year}-${first.month}-${first.day}`;
+      }
+    }
+    const now = `${first.hour}:${first.minute}`;
+    const onNow = (schedule) => {
+      const day = (schedule.days || []).find((d) => d.date === date);
+      const people = [];
+      for (const seg of day?.segments || []) {
+        if ((seg.start || '00:00') <= now && now < (seg.end || '24:00')) for (const m of seg.members || []) people.push(esc.address(m.teamMembershipId));
+      }
+      return people.filter(Boolean);
+    };
+    const schedules = preview.schedules || [];
+    const isSupport = (sc) => this.supportSchedule?.test(String(sc.displayName || ''));
+    if (support) return [...new Set(schedules.filter(isSupport).flatMap(onNow))];
+    for (const tier of [...new Set(schedules.map((sc) => sc.tierIndex))].sort((a, b) => a - b)) {
+      const people = schedules.filter((sc) => sc.tierIndex === tier && !isSupport(sc)).flatMap(onNow);
+      if (people.length) return [...new Set(people)];
+    }
+    return [];
+  }
+
   /** Who is on call for a team, as addresses (display names for people without one), at `at` (default now). */
-  async fetchOnDuty(key, teamId, { at = null } = {}) {
+  async fetchOnDuty(key, teamId, { at = null, support = false } = {}) {
     if (!key || !teamId) return [];
+    if (this.supportSchedule && teamId === this.teamIds['On-Call']) {
+      const people = await this.fetchScheduleDuty(key, teamId, { at, support });
+      this.onSuccess?.('All Quiet');
+      return people;
+    }
     const q = new URLSearchParams({ TeamIds: teamId });
     if (at) q.set('Timestamp', new Date(at).toISOString());
     const res = await this.request(`/on-call?${q}`, { key, timeout: 10_000, retry: true });
@@ -314,12 +424,12 @@ export class AllQuietClient {
    * asked every twelve hours, and each change is narrowed to 15 minutes by bisection. Adjacent moments of the
    * same person are merged. Cached for half an hour per team. Shape as `OpsGenieClient.fetchShifts`.
    */
-  async fetchShifts(key, teamId, { weeks = 4 } = {}) {
+  async fetchShifts(key, teamId, { weeks = 4, support = false } = {}) {
     if (!key || !teamId) return [];
-    const cacheKey = `${teamId}:${key.slice(-6)}`;
+    const cacheKey = `${teamId}:${key.slice(-6)}:${support ? 's' : 'o'}`;
     const hit = this.shiftCache.get(cacheKey);
     if (hit && Date.now() - hit.at < SHIFT_CACHE_MS) return hit.shifts;
-    const who = async (t) => (await this.fetchOnDuty(key, teamId, { at: t })).sort().join('|');
+    const who = async (t) => (await this.fetchOnDuty(key, teamId, { at: t, support })).sort().join('|');
     const start = Date.now();
     const end = start + Math.min(weeks, 4) * 7 * 24 * 3600 * 1000;
     const samples = [];
@@ -352,9 +462,9 @@ export class AllQuietClient {
       this.fetchQueueAlerts(this.onCallKey, 'On-Call'),
       this.fetchQueueAlerts(this.supportKey, 'Support'),
       this.fetchOnDuty(this.onCallKey, this.onCallScheduleId),
-      this.fetchOnDuty(this.supportKey, this.supportScheduleId),
+      this.fetchOnDuty(this.supportKey, this.supportScheduleId, { support: true }),
       this.fetchShifts(this.onCallKey, this.onCallScheduleId),
-      this.fetchShifts(this.supportKey, this.supportScheduleId),
+      this.fetchShifts(this.supportKey, this.supportScheduleId, { support: true }),
     ]);
     const ok = (r, otherwise) => (r.status === 'fulfilled' ? r.value : otherwise);
     return {

@@ -235,6 +235,9 @@ allquiet = {
   api_key = secret "allquiet/api-key";   # organization API key or personal access token
   on_call_team_id = "<team uuid>";       # one team per queue (`GET /api/public/v1/team/search/list`)
   support_team_id = "<team uuid>";
+  # Support in the on-call team instead of a team of its own: the name of its rotation and of its alert source
+  # (case-insensitive patterns). The on-call people and alerts are then all the others.
+  # support_schedule = "support"; support_integration = "support";
   # edge_team_id, base_url (https://allquiet.app, or https://allquiet.eu), web_base_url, key_url
 };
 alerts = {

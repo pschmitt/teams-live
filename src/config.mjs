@@ -615,6 +615,8 @@ export function loadConfig(configPath) {
     on_call_team_id: getString(fileConfig.allquiet?.on_call_team_id) || process.env.ALLQUIET_ON_CALL_TEAM_ID || '',
     support_team_id: getString(fileConfig.allquiet?.support_team_id) || process.env.ALLQUIET_SUPPORT_TEAM_ID || '',
     edge_team_id: getString(fileConfig.allquiet?.edge_team_id) || process.env.ALLQUIET_EDGE_TEAM_ID || '',
+    support_schedule: getString(fileConfig.allquiet?.support_schedule) || process.env.ALLQUIET_SUPPORT_SCHEDULE || '',
+    support_integration: getString(fileConfig.allquiet?.support_integration) || process.env.ALLQUIET_SUPPORT_INTEGRATION || '',
     base_url: (getString(fileConfig.allquiet?.base_url) || process.env.ALLQUIET_BASE_URL || 'https://allquiet.app').replace(/\/+$/, ''),
     web_base_url: (getString(fileConfig.allquiet?.web_base_url) || process.env.ALLQUIET_WEB_BASE_URL || '').replace(/\/+$/, ''),
     // Where a dashboard visitor creates their own token (Settings link).

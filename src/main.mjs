@@ -150,7 +150,10 @@ function dashboardSources({ jira: sharedJira, opsgenie: sharedOpsgenie, hrworks,
     alerts: opsgenie.isConfigured()
       ? async (keys) => {
           const r = await opsgenieFor(keys).getAllOpenAlerts();
-          if (r.onCallError && r.supportError) throw new Error(r.onCallError);
+          // A failed queue must not read as "No open alerts": with nothing from the other queue, say what failed
+          // (rate limited, refused, down), also when the other queue has no team of its own to fail.
+          const failure = r.onCallError || r.supportError;
+          if (failure && !r.onCallAlerts.length && !r.supportAlerts.length) throw new Error(failure);
           // A refused personal key is said so, also when the other team's key works.
           const refused = (keys?.opsgenie_oncall || keys?.opsgenie_support) && [r.onCallError, r.supportError].find((e) => /HTTP (401|403)\b/.test(e || ''));
           if (refused) throw new Error(refused);

@@ -352,6 +352,17 @@ test('alerts: labels from the config start switched off; an alert with any off l
   assert.match(plain, /data-albh role="status" hidden>/);
 });
 
+test('alerts: the ACK button is animated (hover, press, in flight, done) and only with motion allowed', () => {
+  const html = alertsSection({ data: { alerts: [{ id: 'a1', message: 'One', priority: 'P1' }] } }, { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC' });
+  assert.match(html, /class="btn btn-secondary btn-sm btn-ack" data-aact="acknowledge"/);
+  const css = DASHBOARD_CSS;
+  assert.match(css, /@media \(prefers-reduced-motion:no-preference\)\{\.btn-ack\{/);
+  for (const c of ['.btn-ack:hover', '.btn-ack:active', '.btn-ack.is-busy', '.btn-ack.is-done svg path', '@keyframes aack-draw', '@keyframes aack-in']) assert.ok(css.includes(c), c);
+  const script = dashboardScript('/dashboard');
+  assert.match(script, /classList\.add\('is-busy'\)/);
+  assert.match(script, /classList\.add\('is-done'\)/);
+});
+
 test('alerts: the page script applies the label filter, keeps it in localStorage and re-applies it after a refresh', () => {
   const script = dashboardScript('/dashboard');
   assert.match(script, /localStorage\.getItem\('tl-alf'\)/);

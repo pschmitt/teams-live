@@ -276,7 +276,8 @@ test('an acknowledged alert says ACK\'d by whom, where the button was; an open o
     { id: 'a2', message: 'Taken', priority: 'P1', queue: 'On-Call', acknowledged: true, acknowledgedBy: 'Alice <Example>' },
     { id: 'a3', message: 'Taken, nobody known', priority: 'P3', queue: 'On-Call', acknowledged: true },
   ] } }, ctx);
-  assert.match(html, /<span class="aack" title="ACK&#39;d by Alice &lt;Example&gt;">[\s\S]*?<span class="aack-l">ACK&#39;d by <\/span><span class="aack-n"><button type="button" class="pref" data-person="Alice &lt;Example&gt;" title="About Alice &lt;Example&gt;"><(?:img|span)[^>]*class="av[^>]*>[\s\S]*?<span class="pn">Alice &lt;Example&gt;<\/span><\/button><\/span><\/span><\/span>/, 'avatar and a person button inside the pill, the name can end in an ellipsis');
+  assert.match(html, /<span class="aack" title="ACK&#39;d by Alice &lt;Example&gt;">[\s\S]*?<span class="aack-l">ACK&#39;d<\/span><span class="aack-n"><button type="button" class="pref" data-person="Alice &lt;Example&gt;" title="About Alice &lt;Example&gt;"><(?:img|span)[^>]*class="av[^>]*>[\s\S]*?<\/button><\/span><\/span><\/span>/, 'the photo as a person button inside the pill, no name');
+  assert.doesNotMatch(html, /ACK&#39;d by <\/span>/, 'no "by name" in the list pill');
   assert.match(html, /<span class="aack" title="ACK&#39;d">/);
   assert.equal(html.match(/data-aact="acknowledge"/g).length, 1, 'only the open alert has an ACK button');
   const named = alertsSection({ data: { alerts: [{ id: 'a2', message: 'Taken', priority: 'P1', queue: 'On-Call', acknowledged: true, acknowledgedBy: 'Alice Example' }] } }, ctx);

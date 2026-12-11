@@ -1018,7 +1018,10 @@ export function buildOnCallHandoverCard(change, { avatars = {}, timeZone = 'Euro
   const now = (change.now || []).map((p) => str(p.name)).filter(Boolean);
   const before = (change.before || []).map((p) => str(p.name)).filter(Boolean);
   const label = str(change.schedule?.label) || 'On-call';
-  const title = now.length ? `📟 ${now.join(' & ')} ${now.length > 1 ? 'are' : 'is'} now on call` : '📴 Nobody is on call';
+  // The Support rotation is "on support", the others "on call".
+  const support = change.queue === 'support' || /support/i.test(label);
+  const where = support ? 'support' : 'call';
+  const title = now.length ? `${support ? '💼' : '📟'} ${now.join(' & ')} ${now.length > 1 ? 'are' : 'is'} now on ${where}` : `📴 Nobody is on ${where}`;
   // Names always next to their pictures (never pictures only).
   // One person per line: on-call names are long, and a flow of several people squeezes them on a phone.
   const people = (title, names) => {
@@ -1035,7 +1038,10 @@ export function buildOnCallHandoverCard(change, { avatars = {}, timeZone = 'Euro
     titleUrl: safeHttpUrl(scheduleUrl) || undefined,
     subtitle: `Handover on the ${label} rotation`,
     facts: [
-      people('On call', now),
+      // Both queues (on call and support) with who is on duty now; the changed one also says who it was before.
+      ...(Array.isArray(change.overview) && change.overview.length
+        ? change.overview.map((o) => people(str(o.label) || 'On call', (o.now || []).map((p) => str(p.name)).filter(Boolean)))
+        : [people(support ? 'On support' : 'On call', now)]),
       people('Before', before),
       ['Until', cardTime(change.until, timeZone)],
       change.next ? ['Next', `${str(change.next.name)} · ${cardTime(change.next.start, timeZone)}`] : null,

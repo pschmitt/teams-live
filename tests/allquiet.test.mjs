@@ -109,10 +109,11 @@ test('fetchQueueAlerts asks for the open incidents of the queue team with the AP
   try {
     const alerts = await c.fetchQueueAlerts(c.onCallKey, 'On-Call');
     assert.equal(alerts.length, 2);
-    assert.match(asked[0].url, /\/api\/public\/v1\/incident\/search\/list\?Statuses=Open&TeamIds=team-1&Limit=100&Offset=0/);
+    assert.match(asked[0].url, /\/api\/public\/v1\/incident\/search\/list\?Statuses=Open&IsArchived=false&TeamIds=team-1&Limit=100&Offset=0/);
     assert.match(asked[1].url, /Offset=100/);
     // The API rejects any other sort value (Urgency, LatestInteraction, LastUpdatedAt, Created, Title) with HTTP 400.
     assert.match(asked[0].url, /SortBy=Created&/);
+    assert.match(asked[0].url, /IsArchived=false/, 'archived incidents are still Open: they are filtered out');
     assert.equal(asked[0].key, 'k');
     assert.equal(alerts[0].url, `https://allquiet.app/app/incidents/${ID}`);
     assert.deepEqual(await c.fetchQueueAlerts('', 'On-Call'), []);

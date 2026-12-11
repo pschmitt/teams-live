@@ -164,6 +164,24 @@ test('cards: the alert notice and the handover card', () => {
   assert.match(json, /Tue 15 Dec, 08:00/);
 });
 
+test('on-call: a handover names both queues, and a support handover says "on support"', async () => {
+  const og = fakeOpsGenie({ duty: { 'sched-oncall': ['jane.doe@example.test'], 'sched-support': ['max.mustermann@example.test'] }, shifts: [] });
+  const r = recorder();
+  const n = new OpsGenieNotifier({ opsgenie: og, oncall: { enable: true, conversation: 'kteam' }, send: r.send, edit: r.edit, now: () => Date.parse('2026-12-08T08:00:00Z') });
+  await n.checkOnCall();
+  og.duty['sched-support'] = ['john.roe@example.test'];
+  await n.checkOnCall();
+  assert.equal(r.sent.length, 1);
+  const { change } = r.sent[0].payload;
+  assert.equal(change.queue, 'support');
+  assert.deepEqual(change.overview.map((o) => [o.label, o.now.map((p) => p.name)]), [['On call', ['Jane Doe']], ['Support', ['John Roe']]]);
+  const json = JSON.stringify(buildOnCallHandoverCard(change, {}));
+  assert.match(json, /John Roe is now on support/);
+  assert.match(json, /"title":"On call","value":"Jane Doe"/);
+  assert.match(json, /"title":"Support","value":"John Roe"/);
+  assert.match(json, /"title":"Before","value":"Max Mustermann"/);
+});
+
 test('cards: the handover card lists several people one per line, each next to their picture', () => {
   const pic = 'data:image/png;base64,iVBORw0KGgo=';
   const h = buildOnCallHandoverCard(

@@ -3739,8 +3739,9 @@ export class MergeRequestWatcher {
       const { change } = payload;
       const names = (list) => (list || []).map((p) => p.name).filter(Boolean);
       const text =
-        `📟 **${change.schedule?.label || 'On-call'}**: ${names(change.now).join(' & ') || 'nobody'} ${change.now?.length > 1 ? 'are' : 'is'} now on call` +
+        `📟 **${change.schedule?.label || 'On-call'}**: ${names(change.now).join(' & ') || 'nobody'} ${change.now?.length > 1 ? 'are' : 'is'} now on ${change.queue === 'support' ? 'support' : 'call'}` +
         (change.before?.length ? ` (handed over by ${names(change.before).join(' & ')})` : '') +
+        (change.overview?.length > 1 ? `\n\n${change.overview.map((o) => `${o.label}: ${names(o.now).join(' & ') || 'nobody'}`).join(' · ')}` : '') +
         (change.next ? `\n\nNext: ${change.next.name} · ${cardTime(change.next.start, timeZone)}` : '');
       const people = [...(change.now || []), ...(change.before || [])];
       let avatars = {};

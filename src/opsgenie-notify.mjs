@@ -102,12 +102,12 @@ export class OpsGenieNotifier {
   schedules() {
     if (this.oncallCfg.schedules) {
       return this.oncallCfg.schedules
-        .map((s) => ({ id: String(s.id || ''), label: String(s.label || s.name || 'On-call'), key: this.opsgenie[s.queue === 'support' ? 'supportKey' : s.queue === 'edge' ? 'edgeKey' : 'onCallKey'] }))
+        .map((s) => ({ id: String(s.id || ''), label: String(s.label || s.name || 'On-call'), queue: s.queue === 'support' ? 'support' : 'oncall', key: this.opsgenie[s.queue === 'support' ? 'supportKey' : s.queue === 'edge' ? 'edgeKey' : 'onCallKey'] }))
         .filter((s) => s.id && s.key);
     }
     return [
-      { id: this.opsgenie.onCallScheduleId, label: 'CKS On-Call', key: this.opsgenie.onCallKey },
-      { id: this.opsgenie.supportScheduleId, label: 'CKS Support', key: this.opsgenie.supportKey },
+      { id: this.opsgenie.onCallScheduleId, label: 'CKS On-Call', queue: 'oncall', key: this.opsgenie.onCallKey },
+      { id: this.opsgenie.supportScheduleId, label: 'CKS Support', queue: 'support', key: this.opsgenie.supportKey },
     ].filter((s) => s.id && s.key);
   }
 
@@ -244,31 +244,40 @@ export class OpsGenieNotifier {
   async checkOnCall() {
     this.syncProvider();
     let dirty = false;
-    for (const s of this.schedules()) {
-      let recipients;
+    const person = (r) => ({ name: humanizeRecipient(r), email: r.includes('@') ? r : undefined });
+    // Every schedule is read first: a handover notice names the people of all of them, on call and support.
+    const schedules = this.schedules();
+    const read = [];
+    for (const s of schedules) {
       try {
-        recipients = await this.opsgenie.fetchOnDuty(s.key, s.id);
+        // Support may be a rotation of the on-call team itself (the same id): it gets its own state key and read.
+        const stateKey = s.queue === 'support' && schedules.some((o) => o !== s && o.id === s.id) ? `${s.id}:support` : s.id;
+        read.push({ s, stateKey, recipients: await this.opsgenie.fetchOnDuty(s.key, s.id, { support: s.queue === 'support' }) });
       } catch (err) {
         this.log(`OpsGenie on-call notices: ${s.label} could not be read: ${err.message}`);
-        continue;
       }
+    }
+    const overview = read.map(({ s, recipients }) => ({ queue: s.queue, label: s.queue === 'support' ? 'Support' : 'On call', now: dutyKey(recipients).map(person) }));
+    for (const { s, recipients, stateKey } of read) {
       const now = dutyKey(recipients);
       // A gap with nobody on duty (a business-hours schedule at night) is no handover: the last people stay
       // recorded, so the same person coming back the next morning is not announced either.
       if (now.length === 0) continue;
-      const before = this.state.duty[s.id];
+      const before = this.state.duty[stateKey];
       if (before && JSON.stringify(before.people) === JSON.stringify(now)) continue;
-      this.state.duty[s.id] = { people: now, since: this.now() };
+      this.state.duty[stateKey] = { people: now, since: this.now() };
       dirty = true;
       if (!before) continue; // first sight of this schedule: nothing changed hands
-      const shifts = await this.opsgenie.fetchShifts(s.key, s.id, { weeks: 4 }).catch(() => null);
+      const shifts = await this.opsgenie.fetchShifts(s.key, s.id, { weeks: 4, support: s.queue === 'support' }).catch(() => null);
       const t = this.now();
       const current = shifts?.find((p) => Date.parse(p.start) <= t && Date.parse(p.end) > t && now.includes(String(p.recipient).toLowerCase()));
       const next = shifts?.find((p) => Date.parse(p.start) > t && !now.includes(String(p.recipient).toLowerCase()));
       const change = {
         schedule: { id: s.id, label: s.label },
-        now: now.map((r) => ({ name: humanizeRecipient(r), email: r.includes('@') ? r : undefined })),
-        before: before.people.map((r) => ({ name: humanizeRecipient(r), email: r.includes('@') ? r : undefined })),
+        queue: s.queue,
+        overview,
+        now: now.map(person),
+        before: before.people.map(person),
         until: current?.end || null,
         next: next ? { name: humanizeRecipient(next.recipient), email: String(next.recipient).includes('@') ? next.recipient : undefined, start: next.start } : null,
       };

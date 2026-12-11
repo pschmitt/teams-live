@@ -295,12 +295,13 @@ export class AllQuietClient {
     if (!key || !teamId) return [];
     const alerts = [];
     for (let offset = 0; offset < 500; offset += 100) {
-      const q = new URLSearchParams({ Statuses: 'Open', TeamIds: teamId, Limit: '100', Offset: String(offset), SortBy: 'Created', Asc: 'false' });
+      const q = new URLSearchParams({ Statuses: 'Open', IsArchived: 'false', TeamIds: teamId, Limit: '100', Offset: String(offset), SortBy: 'Created', Asc: 'false' });
       const res = await this.request(`/incident/search/list?${q}`, { key, retry: true });
       if (!res.ok) throw await this.fail(res, 'incidents');
       const data = await res.json();
       const labels = await this.integrationLabels(key);
-      for (const incident of data.incidents || []) {
+      // An archived incident keeps the status Open: it is not an alert any more.
+      for (const incident of (data.incidents || []).filter((i) => i?.isArchived !== true)) {
         alerts.push(incidentToAlert(incident, { queue: queueName, url: this.alertUrl(incident), integrationLabels: labels.get(String(incident.integration?.id || '')) || [] }));
       }
       if (!data.hasMore) break;

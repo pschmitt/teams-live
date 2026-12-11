@@ -611,7 +611,13 @@ async function main() {
     const dashBase = approveServer?.dashboard && apCfg?.base_url ? new URL(approveServer.dashPath, apCfg.base_url).href : '';
     const alertLink = (alert, action) =>
       dashBase && /^[A-Za-z0-9-]{1,80}$/.test(String(alert.id || '')) ? `${dashBase}#alerts?alert=${encodeURIComponent(alert.id)}&act=${action}` : '';
-    const scheduleUrl = () => (opsgenie.provider === 'allquiet' ? `${opsgenie.webBaseUrl}/app` : `${opsgenie.webBaseUrl}/schedule/whoIsOnCall`);
+    // All Quiet: the on-call team's escalation policy (its rotations), else the app.
+    const scheduleUrl = () =>
+      opsgenie.provider === 'allquiet'
+        ? config.allquiet.on_call_team_id
+          ? `${opsgenie.webBaseUrl}/app/teams/${encodeURIComponent(config.allquiet.on_call_team_id)}/escalations`
+          : `${opsgenie.webBaseUrl}/app`
+        : `${opsgenie.webBaseUrl}/schedule/whoIsOnCall`;
     opsgenieNotifier = new OpsGenieNotifier({
       opsgenie,
       stateFile: config.gitlab?.state_dir ? path.join(config.gitlab.state_dir, 'opsgenie-notify.json') : null,

@@ -275,7 +275,7 @@ test('an acknowledged alert says ACK\'d by whom, where the button was; an open o
     { id: 'a2', message: 'Taken', priority: 'P1', queue: 'On-Call', acknowledged: true, acknowledgedBy: 'Alice <Example>' },
     { id: 'a3', message: 'Taken, nobody known', priority: 'P3', queue: 'On-Call', acknowledged: true },
   ] } }, ctx);
-  assert.match(html, /<span class="aack" title="ACK&#39;d by Alice &lt;Example&gt;">[\s\S]*?<span class="aack-l">ACK&#39;d by <\/span><span class="aack-n"><button type="button" class="pref" data-person="Alice &lt;Example&gt;" title="About Alice &lt;Example&gt;"><(?:img|span)[^>]*class="av[^>]*>[\s\S]*?Alice &lt;Example&gt;<\/button><\/span><\/span><\/span>/, 'avatar and a person button inside the pill');
+  assert.match(html, /<span class="aack" title="ACK&#39;d by Alice &lt;Example&gt;">[\s\S]*?<span class="aack-l">ACK&#39;d by <\/span><span class="aack-n"><button type="button" class="pref" data-person="Alice &lt;Example&gt;" title="About Alice &lt;Example&gt;"><(?:img|span)[^>]*class="av[^>]*>[\s\S]*?<span class="pn">Alice &lt;Example&gt;<\/span><\/button><\/span><\/span><\/span>/, 'avatar and a person button inside the pill, the name can end in an ellipsis');
   assert.match(html, /<span class="aack" title="ACK&#39;d">/);
   assert.equal(html.match(/data-aact="acknowledge"/g).length, 1, 'only the open alert has an ACK button');
   const named = alertsSection({ data: { alerts: [{ id: 'a2', message: 'Taken', priority: 'P1', queue: 'On-Call', acknowledged: true, acknowledgedBy: 'Alice Example' }] } }, ctx);
@@ -1026,6 +1026,20 @@ test('alerts can be acknowledged and closed from the dashboard: only those it sh
   assert.doesNotMatch(alertDetail({ id: 'abc-123', message: 'm', status: 'closed' }, { avatars: {} }).html, /data-aact/, 'nothing to do on a closed alert');
 });
 
+test('confirmations are the dashboard\'s own dialog, and All Quiet resolves where OpsGenie closes', () => {
+  const ctx = { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC' };
+  const script = dashboardScript('/dashboard');
+  assert.ok(!script.includes('window.confirm'), 'no native confirm box');
+  assert.match(script, /function ask\(o\)\{return new Promise/);
+  assert.match(script, /role="alertdialog"/);
+  const aq = alertsSection({ data: { alerts: [{ id: 'a1', message: 'x', priority: 'P3', queue: 'On-Call', acknowledged: false, provider: 'allquiet' }] } }, ctx);
+  assert.match(aq, /data-abulk="close">[^<]*<svg[\s\S]*?<\/svg>Resolve<\/button>/);
+  assert.match(JSON.stringify(alertDetail({ id: 'a1', message: 'x', priority: 'P3', status: 'open', provider: 'allquiet' }, ctx)), /title=\\"Resolve\\"/, 'the drawer button says Resolve');
+  const og = alertsSection({ data: { alerts: [{ id: 'a1', message: 'x', priority: 'P3', queue: 'On-Call', acknowledged: false }] } }, ctx);
+  assert.match(og, /data-abulk="close">[^<]*<svg[\s\S]*?<\/svg>Close<\/button>/);
+  assert.match(DASHBOARD_CSS, /\.ask-p\{/);
+});
+
 test('merge requests and sprint tickets can be selected for bulk actions (Shift+click for a range)', () => {
   const ctx = { username: 'alice', name: 'Alice', host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC' };
   const mrs = mrsSection({ items: [normalizeMr(node())] }, ctx);
@@ -1034,7 +1048,7 @@ test('merge requests and sprint tickets can be selected for bulk actions (Shift+
   const sprint = sprintSection({ data: { todo: [{ key: 'ABC-1', summary: 's', assignee: 'Alice' }] } }, ctx);
   assert.match(sprint, /<div class="mrbulk" data-tbulk hidden>[\s\S]*data-tbulk-to="inProgress"/);
   const script = dashboardScript('/dashboard');
-  assert.match(script, /function bulk\(kind\)\{[\s\S]*?\(kind==='merge'\?merge:approve\)\(b,\{quiet:true\}\)/, 'one after the other through the single actions');
+  assert.match(script, /function bulk\(kind,conf\)\{[\s\S]*?\(kind==='merge'\?merge:approve\)\(b,\{quiet:true\}\)/, 'one after the other through the single actions');
   assert.match(script, /if\(tsk&&\(e\.shiftKey\|\|e\.ctrlKey\|\|e\.metaKey\)\)\{e\.preventDefault\(\);tselClick\(tsk,e\.shiftKey\)/, 'Shift or Ctrl+click selects a ticket');
 });
 

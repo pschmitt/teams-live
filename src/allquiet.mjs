@@ -70,7 +70,9 @@ export function incidentToAlert(incident, { queue = '', url = '', integrationLab
   const details = Object.fromEntries(attrs.filter((a) => a?.name && !a.isImage && a.value != null).map((a) => [String(a.name), String(a.value)]));
   // The incident's own labels, then those of its integration (the "edge" chip next to the integration in All Quiet).
   const labels = [...new Set([...(Array.isArray(incident.labels) ? incident.labels : []), ...integrationLabels].map((l) => String(l ?? '').trim()).filter(Boolean))];
-  const owner = (incident.onCallUsers || last?.onCallUsers || []).map((u) => u?.displayName || u?.email).filter(Boolean)[0] || '';
+  // The people the incident is with (All Quiet's assignees): the users it is on call for.
+  const assignees = [...new Set((incident.onCallUsers || last?.onCallUsers || []).map((u) => String(u?.displayName || u?.email || '').trim()).filter(Boolean))];
+  const owner = assignees[0] || '';
   const snoozedUntil = incident.snoozed?.snoozedUntil;
   // The text of the alert is the latest message the integration sent; a person's acknowledgement or comment is not.
   const fromSystem = (Array.isArray(incident.events) ? incident.events : [])
@@ -86,6 +88,7 @@ export function incidentToAlert(incident, { queue = '', url = '', integrationLab
     acknowledgedBy: status === 'open' && incident.unattended === false ? acknowledgedByOf(incident) : '',
     snoozed: Boolean(snoozedUntil && Date.parse(snoozedUntil) > Date.now()),
     owner,
+    assignees,
     source: String(incident.integration?.displayName || ''),
     // The labels come after the team names, which is what OpsGenie tags show.
     tags: [...new Set([...(incident.teams || []).map((t) => t?.displayName), ...labels])].filter(Boolean),

@@ -1110,6 +1110,15 @@ test('the Alerts header carries the label chips and a Closed & archived toggle; 
   assert.match(script, /localStorage\.setItem\('tl-alc'/);
 });
 
+test('alert rows show the assignees as photos (names on hover, at most three), the panel names them', () => {
+  const ctx = { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC' };
+  const a = { id: 'a1', message: 'x', priority: 'P3', queue: 'On-Call', assignees: ['Alice Example', 'Bob Example', 'Carol Example', 'Dan Example'] };
+  const html = alertsSection({ data: { alerts: [a] } }, ctx);
+  assert.match(html, /<span class="aasg" title="Assigned: Alice Example, Bob Example, Carol Example, Dan Example">(<button type="button" class="pref" data-person="[^"]+"[^>]*><(?:img|span)[^>]*class="av[\s\S]*?<\/button>){3}<span class="aasg-more">\+1<\/span><\/span>/);
+  assert.match(alertDetail(a, ctx).html, /Assignees[\s\S]*?data-person="Dan Example"/);
+  assert.ok(dashboardPeople({ alerts: { data: { alerts: [a] } } }).has('Dan Example'));
+});
+
 test('confirmations are the dashboard\'s own dialog, and All Quiet resolves where OpsGenie closes', () => {
   const ctx = { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC' };
   const script = dashboardScript('/dashboard');

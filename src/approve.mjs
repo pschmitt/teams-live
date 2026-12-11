@@ -2157,7 +2157,7 @@ export class ApproveServer {
           });
       const t2 = performance.now();
       // The people the panel shows with a photo: a ticket's assignee and reporter, an alert's acknowledger and owner.
-      const names = (kind === 'issue' ? [item.assignee, item.reporter] : kind === 'alert' ? [item.acknowledgedBy, item.owner] : []).filter((n) => typeof n === 'string' && n.trim());
+      const names = (kind === 'issue' ? [item.assignee, item.reporter] : kind === 'alert' ? [item.acknowledgedBy, item.owner, ...(Array.isArray(item.assignees) ? item.assignees : [])] : []).filter((n) => typeof n === 'string' && n.trim());
       this.notePeopleShown(session, names);
       await this.warmBriefly(names);
       const avatars = {};

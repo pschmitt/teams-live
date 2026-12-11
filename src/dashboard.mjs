@@ -541,6 +541,15 @@ export function helpdeskSection(state, ctx) {
 const PRIORITY_ORDER = { P1: 1, P2: 2, P3: 3, P4: 4, P5: 5 };
 
 /** "ACK'd by Name" where the ACK button was, for an alert somebody acknowledged (without a name when it is not known). */
+/** The people an alert is with (All Quiet's assignees, OpsGenie's owner) as a row of photos; names on hover. */
+function alertAssignees(a, avatars = {}) {
+  const names = (Array.isArray(a.assignees) && a.assignees.length ? a.assignees : [a.owner]).map((n) => String(n || '').trim()).filter(Boolean);
+  if (!names.length) return '';
+  const shown = names.slice(0, 3).map((n) => personRef(n, avatars, { nameless: true })).join('');
+  const more = names.length > 3 ? `<span class="aasg-more">+${names.length - 3}</span>` : '';
+  return `<span class="aasg" title="${escapeHtml(`Assigned: ${names.join(', ')}`)}">${shown}${more}</span>`;
+}
+
 function ackedBy(a, avatars = {}) {
   if (!a.acknowledged || String(a.status || 'open') === 'closed') return '';
   const who = a.acknowledgedBy ? String(a.acknowledgedBy) : '';
@@ -605,7 +614,7 @@ export function alertsSection(state, ctx) {
     const off = ls.some((l) => hiddenLabels.has(l));
     let cls = '';
     if (off) { cls = ' lf-hide'; hiddenN += 1; } else { shown += 1; if (shown > ALERT_ROWS_SHOWN) { cls = ' al-more'; extra += 1; } }
-    return `<li class="al${a.acknowledged ? ' acked' : ''}${cls}"${a.provider === 'allquiet' ? ' data-prov="allquiet"' : ''} data-key="${escapeHtml(a.tinyId || a.id || a.message || '')}" data-lbls="${escapeHtml(JSON.stringify(ls))}"${open}>${sel}<span class="prio prio-${prio.toLowerCase()}">${prio}</span><div><b>${msg}</b><small>${escapeHtml(a.queue || '')}${a.count > 1 ? ` · ${escapeHtml(a.count)}×` : ''} · ${escapeHtml(ago(a.createdAt, ctx.now))}${acked}</small>${alertLabels(a)}</div><span class="aright">${ackedBy(a, ctx.avatars)}${alertActions(a, { close: false })}</span></li>`;
+    return `<li class="al${a.acknowledged ? ' acked' : ''}${cls}"${a.provider === 'allquiet' ? ' data-prov="allquiet"' : ''} data-key="${escapeHtml(a.tinyId || a.id || a.message || '')}" data-lbls="${escapeHtml(JSON.stringify(ls))}"${open}>${sel}<span class="prio prio-${prio.toLowerCase()}">${prio}</span><div><b>${msg}</b><small>${escapeHtml(a.queue || '')}${a.count > 1 ? ` · ${escapeHtml(a.count)}×` : ''} · ${escapeHtml(ago(a.createdAt, ctx.now))}${acked}</small>${alertLabels(a)}</div><span class="aright">${alertAssignees(a, ctx.avatars)}${ackedBy(a, ctx.avatars)}${alertActions(a, { close: false })}</span></li>`;
   });
   const alertBar = '<div class="mrbulk" data-abulk hidden><b data-abulk-n></b><span class="sp"></span><button type="button" class="btn btn-secondary btn-sm" data-abulk="acknowledge" title="Acknowledge">' + ICONS.check + 'ACK</button><button type="button" class="btn btn-secondary btn-sm" data-abulk="close">' + ICONS.cross + (alerts.some((a) => a.provider === 'allquiet') ? 'Resolve' : 'Close') + '</button><button type="button" class="btn btn-secondary btn-sm" data-abulk-clear>Clear</button></div>';
   const filter = alertFilterBar(alerts, hiddenLabels).replace('data-albh role="status" hidden><span data-albh-n></span>', hiddenN ? `data-albh role="status"><span data-albh-n>${hiddenN} hidden</span>` : 'data-albh role="status" hidden><span data-albh-n></span>');
@@ -1410,7 +1419,7 @@ export function dashboardPeople(data) {
   for (const k of ['todo', 'inProgress', 'inReview']) for (const t of data?.sprint?.data?.[k] || []) { add(t.assignee); add(t.reporter); }
   for (const t of data?.helpdesk?.data?.tickets || []) { add(t.assignee); add(t.reporter); }
   for (const d of data?.alerts?.data?.duty || []) { if (d?.who) add(d.who); for (const p of d?.people || []) add(p?.name); }
-  for (const a of data?.alerts?.data?.alerts || []) { if (a?.acknowledged) add(a.acknowledgedBy); }
+  for (const a of data?.alerts?.data?.alerts || []) { if (a?.acknowledged) add(a.acknowledgedBy); add(a?.owner); for (const n of a?.assignees || []) add(n); }
   for (const m of Array.isArray(data?.meetings?.data) ? data.meetings.data : []) add(m.organizer);
   const leave = data?.leave?.data;
   for (const ab of Array.isArray(leave) ? leave : leave?.absences || []) add(ab.name);
@@ -1524,7 +1533,7 @@ export function alertDetail(a, ctx) {
     facts([
       ['Priority', `<span class="prio prio-${prio.toLowerCase()}">${prio}</span>`],
       ['Status', `<span class="appr-line">${alertStateChips(a, ctx.avatars)}${alertActions(a)}</span>`],
-      ['Owner', escapeHtml(a.owner || '')],
+      [Array.isArray(a.assignees) && a.assignees.length > 1 ? 'Assignees' : 'Assignee', (Array.isArray(a.assignees) && a.assignees.length ? a.assignees : [a.owner]).filter(Boolean).map((n) => `<span class="who">${personRef(n, ctx.avatars)}</span>`).join(' ')],
       ['Count', a.count > 1 ? escapeHtml(`${a.count}×`) : ''],
       ['Source', linkify(a.source || '')],
       ['Entity', linkify(a.entity || '')],
@@ -1915,7 +1924,7 @@ export const DASHBOARD_CSS = [
   '.rich .tbl{overflow-x:auto}.rich table{border-collapse:collapse;font-size:.82rem;margin:.5rem 0}.rich th,.rich td{border:1px solid var(--line);padding:.25rem .5rem;text-align:left;vertical-align:top}.rich th{background:var(--panel)}.rich a{overflow-wrap:anywhere}',
   '@media (prefers-reduced-motion:no-preference){.btn-ack{transition:transform .15s,box-shadow .2s,border-color .2s,background-color .2s}.btn-ack:hover{border-color:var(--ok);box-shadow:0 0 0 3px var(--ok-bg);transform:translateY(-1px)}.btn-ack:active{transform:scale(.94);box-shadow:none}.btn-ack.is-busy{pointer-events:none;border-color:var(--ok);background:var(--ok-bg)}.btn-ack.is-busy svg{animation:aack-pulse .7s ease-in-out infinite}.btn-ack.is-done{pointer-events:none;border-color:var(--ok);background:var(--ok-bg);color:var(--ok)}.btn-ack.is-done svg path{stroke-dasharray:24;stroke-dashoffset:24;animation:aack-draw .3s ease-out forwards}.settled .aack,.settled .pill-ack{animation:aack-in .3s ease-out}.al{transition:opacity .3s}}@keyframes aack-pulse{50%{opacity:.35;transform:scale(.85)}}@keyframes aack-draw{to{stroke-dashoffset:0}}@keyframes aack-in{from{opacity:0;transform:scale(.85)}}',
   '.aright{display:inline-flex;align-items:center;justify-self:end;gap:.4rem;min-width:0;max-width:100%}.btn-unack{color:var(--muted)}.btn-unack:hover{color:var(--text)}' +
-  '.aack{display:inline-flex;align-items:center;gap:.3rem;justify-self:end;max-width:min(15rem,100%);min-width:0;overflow:hidden;box-sizing:border-box;font-size:.75rem;line-height:1.2;color:var(--muted);background:var(--ok-bg);border:1px solid var(--ok);border-radius:999px;padding:.15rem .5rem}.aack>svg{flex:none;display:block;width:14px;height:14px;color:var(--ok);stroke:var(--ok)}.aack-t{display:inline-flex;align-items:center;gap:.25rem;min-width:0;overflow:hidden;white-space:nowrap}.aack-l{flex:none}.aack-n{display:inline-flex;align-items:center;min-width:0;overflow:hidden;margin-left:.15rem}.aack-n .pref .av{margin:0}.aack .pref{font:inherit;color:var(--text);gap:.25rem;min-width:0;max-width:100%;overflow:hidden;white-space:nowrap}.aack .pn{min-width:0;overflow:hidden;text-overflow:ellipsis}.aack .pref:hover{text-decoration:underline}.aack .av{flex:none;width:16px;height:16px;font-size:.55rem}',
+  '.aack{display:inline-flex;align-items:center;gap:.3rem;justify-self:end;max-width:min(15rem,100%);min-width:0;overflow:hidden;box-sizing:border-box;font-size:.75rem;line-height:1.2;color:var(--muted);background:var(--ok-bg);border:1px solid var(--ok);border-radius:999px;padding:.15rem .5rem}.aack>svg{flex:none;display:block;width:14px;height:14px;color:var(--ok);stroke:var(--ok)}.aack-t{display:inline-flex;align-items:center;gap:.25rem;min-width:0;overflow:hidden;white-space:nowrap}.aack-l{flex:none}.aasg{display:inline-flex;align-items:center;flex:none}.aasg .pref{padding:0}.aasg .pref+.pref{margin-left:-.35rem}.aasg .av{box-shadow:0 0 0 2px var(--card,var(--bg))}.aasg-more{margin-left:.25rem;font-size:.72rem;color:var(--muted)}.aack-n{display:inline-flex;align-items:center;min-width:0;overflow:hidden;margin-left:.15rem}.aack-n .pref .av{margin:0}.aack .pref{font:inherit;color:var(--text);gap:.25rem;min-width:0;max-width:100%;overflow:hidden;white-space:nowrap}.aack .pn{min-width:0;overflow:hidden;text-overflow:ellipsis}.aack .pref:hover{text-decoration:underline}.aack .av{flex:none;width:16px;height:16px;font-size:.55rem}',
   '.pill-ack .pref{font:inherit;color:inherit;gap:.25rem;text-align:left}.pill-ack .pref:hover{text-decoration:underline}.pill-ack .av{width:16px;height:16px}',
   '.pill-ack{display:inline-flex;align-items:center;gap:.3rem;min-width:0;max-width:100%}.pill-ack svg{flex:none;width:14px;height:14px}.pill-ack span{min-width:0;overflow-wrap:anywhere}',
   '.albar{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .6rem;margin:0;padding:.6rem 1rem;border-bottom:1px solid var(--line)}.alhead{display:flex;flex-wrap:wrap;align-items:center;min-width:0}.alhead .albar{padding:0;border:0}.alhead .albar:empty{display:none}.alc-h{padding:.55rem 1rem .35rem;font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);border-top:1px solid var(--line)}.alc-list{list-style:none;margin:0;padding:0}.alc{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.6rem;align-items:center;padding:.5rem 1rem;border-top:1px solid var(--line);opacity:.72;transition:opacity .15s}.alc:hover{opacity:1}.alc b{font-weight:600;overflow-wrap:anywhere}.alc b a{color:inherit;text-decoration:none}.alc b a:hover{text-decoration:underline}.alc small{display:block;color:var(--muted)}.alcbox[hidden]{display:none}.albchips.chips{padding:0;border:0;background:none}.albf[aria-pressed=false]{opacity:.55;text-decoration:line-through}.albf[aria-pressed=false] span{text-decoration:none}.alnone[hidden]{display:none}.albchips{display:flex;flex-wrap:wrap;gap:.3rem;min-width:0}.albf{max-width:100%;overflow-wrap:anywhere}.albh{font-size:.78rem;color:var(--muted)}.albh[hidden],.albmore [hidden]{display:none}.albh .linkbtn{background:none;border:0;padding:0;color:var(--link,inherit);text-decoration:underline;cursor:pointer;font:inherit}.albmore{margin:.5rem 0 0}.al.lf-hide,.alist:not(.all) .al.al-more{display:none}',

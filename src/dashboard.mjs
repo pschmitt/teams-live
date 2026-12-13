@@ -620,7 +620,7 @@ export function alertsSection(state, ctx) {
   const filter = alertFilterBar(alerts, hiddenLabels).replace('data-albh role="status" hidden><span data-albh-n></span>', hiddenN ? `data-albh role="status"><span data-albh-n>${hiddenN} hidden</span>` : 'data-albh role="status" hidden><span data-albh-n></span>');
   const moreBtn = `<div class="albmore"><button type="button" class="btn btn-secondary btn-sm" data-amore aria-expanded="false"${extra ? '' : ' hidden'}>Show ${extra} more</button></div>`;
   // Every alert filtered out: say so (the filter bar above shows how many are hidden and how to show them).
-  const none = `<p class="empty ok alnone" data-alnone${shown ? ' hidden' : ''}>${ICONS.check}No open alerts outside the hidden labels.</p>`;
+  const none = `<p class="empty ok alnone" data-alnone${shown ? ' hidden' : ''}>${ICONS.check}No open alerts outside the hidden ones.</p>`;
   // The history (closed, resolved, archived) is read when the header's toggle asks for it.
   const history = '<div class="alcbox" data-alcbox hidden></div>';
   return rows.length
@@ -762,17 +762,24 @@ function shiftTime(at, tz) {
 export function oncallSection(state, ctx) {
   if (state.error) return `<p class="empty">${escapeHtml(state.error)}</p>`;
   const data = state.data || {};
+  const tz = ctx.timeZone;
+  const known = (data.shifts || []).filter((q) => Array.isArray(q.shifts));
+  // A queue with nobody on duty (a weekend, a night) names who takes over next and when, from its shifts.
+  const upNext = (queue) => {
+    const ahead = (known.find((q) => q.queue === queue)?.shifts || []).filter((sh) => sh?.name && Date.parse(sh.start) > ctx.now).sort((x, y) => Date.parse(x.start) - Date.parse(y.start));
+    if (!ahead.length) return null;
+    const start = ahead[0].start;
+    return { start, names: [...new Set(ahead.filter((sh) => sh.start === start).map((sh) => sh.name))] };
+  };
   const dutyRows = (data.duty || [])
     .filter(Boolean)
-    .map((d) => ({
-      names: (Array.isArray(d.people) ? d.people.filter((p) => p?.name) : d.who ? [{ name: d.who }] : []).map((p) => p.name),
-      icon: 'phone',
-      note: d.queue,
-      empty: 'Off-duty',
-    }));
-  const tz = ctx.timeZone;
+    .map((d) => {
+      const names = (Array.isArray(d.people) ? d.people.filter((p) => p?.name) : d.who ? [{ name: d.who }] : []).map((p) => p.name);
+      const next = names.length ? null : upNext(d.queue);
+      if (next) return { names: next.names, icon: 'phone', note: `${d.queue} · off-duty, next from ${shiftTime(next.start, tz)}`, cls: 'duty-next' };
+      return { names, icon: 'phone', note: d.queue, empty: 'Off-duty' };
+    });
   const me = foldName(ctx.name);
-  const known = (data.shifts || []).filter((q) => Array.isArray(q.shifts));
   let mine = '';
   if (me && known.length) {
     const shifts = known
@@ -1754,7 +1761,7 @@ export function dashboardBody({ data, ctx, csrf, filter, updated, pushKey = '' }
   const MEET_PILLS = ['today', 'tomorrow'].map((k) => `<button type="button" class="toggle chip-h" data-mtf-to="${k}" aria-pressed="false" title="Show only ${k}'s meetings">${k === 'today' ? 'Today' : 'Tomorrow'}<span class="n" data-mtf-n="${k}"></span></button>`).join('');
   // The Alerts card's label filter (moved here from the card body by the page script on every refresh) and its
   // history toggle.
-  const ALERT_HEAD = '<span class="alhead" data-alhead></span><button type="button" class="toggle chip-h" data-alclosed aria-pressed="false" title="Also show the latest closed, resolved and archived alerts">Closed &amp; archived</button>';
+  const ALERT_HEAD = '<span class="alhead" data-alhead></span><button type="button" class="toggle chip-h" data-alclosed aria-pressed="false" title="Also show the latest closed, resolved and archived alerts">Closed &amp; archived</button><button type="button" class="toggle chip-h" data-alack aria-pressed="false" title="Hide the alerts someone has acknowledged">Hide ACK\'d</button>';
   const SPRINT_MINE_TOGGLE = '<button type="button" class="toggle chip-h" data-sprintmine-toggle aria-pressed="false" title="Show only the tickets assigned to you">Only mine<span class="n" data-sprintmine-n></span></button>';
   // The merge request card's filters sit in its header, next to the title; the page script counts the rows.
   const MR_CHIPS = `<div class="chips hchips" role="group" aria-label="Filter merge requests">${FILTERS.map(([k, label]) => `<button type="button" data-mrf-to="${k}">${label}<span class="n" data-mrf-n="${k}"></span></button>`).join('')}<span class="chips-sep"></span><button type="button" class="toggle" data-nodraft-toggle aria-pressed="false" title="Show draft merge requests">Drafts<span class="n" data-mrf-n="draft"></span></button></div>`;
@@ -1954,7 +1961,7 @@ export const DASHBOARD_CSS = [
   '.none{color:var(--muted);font-size:.8rem;padding:.3rem .2rem}',
   '.al{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:.6rem;align-items:center;padding:.6rem 1rem;border-top:1px solid var(--line)}.al:first-child{border-top:0}.al b{display:block;font-size:.86rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.al b a{color:var(--text)}.al small{color:var(--muted)}.al.acked{opacity:.6}',
   '.prio{font:700 .72rem var(--mono);border-radius:4px;padding:.05rem .35rem;background:var(--draft-bg);color:var(--draft)}.prio-p1,.prio-p2{background:var(--closed-bg);color:var(--closed)}.prio-p3{background:var(--warn-bg);color:var(--warn)}',
-  '.duty-who{display:flex;flex-wrap:wrap;align-items:center;gap:.2rem .7rem}.duty-p{display:inline-flex;align-items:center}.duty-p .av{width:22px;height:22px;margin-right:.45rem}.plist{list-style:none;margin:0;padding:.4rem 0}.plist li{display:flex;gap:.55rem;align-items:center;padding:.3rem 1rem;font-size:.86rem}.plist small{color:var(--muted)}.plist .di{flex:none;color:var(--muted)}.plist li.now small{color:var(--text)}.duty{border-top:1px solid var(--line);background:var(--subtle);padding:.4rem 0}.duty li{display:flex;gap:.55rem;align-items:center;padding:.3rem 1rem;font-size:.86rem}.duty small{color:var(--muted)}',
+  '.duty-who{display:flex;flex-wrap:wrap;align-items:center;gap:.2rem .7rem}.duty-p{display:inline-flex;align-items:center}.duty-p .av{width:22px;height:22px;margin-right:.45rem}.duty-next .duty-p{opacity:.65}.plist{list-style:none;margin:0;padding:.4rem 0}.plist li{display:flex;gap:.55rem;align-items:center;padding:.3rem 1rem;font-size:.86rem}.plist small{color:var(--muted)}.plist .di{flex:none;color:var(--muted)}.plist li.now small{color:var(--text)}.duty{border-top:1px solid var(--line);background:var(--subtle);padding:.4rem 0}.duty li{display:flex;gap:.55rem;align-items:center;padding:.3rem 1rem;font-size:.86rem}.duty small{color:var(--muted)}',
   '.mlist .day{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:.6rem 1rem .2rem}',
   '.mt{display:grid;grid-template-columns:3.2rem minmax(0,1fr) auto;gap:.6rem;align-items:center;padding:.5rem 1rem}.mt time{font:.8rem var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}.mt b{display:block;font-size:.86rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mt small{color:var(--muted)}',
   '.mt.now{background:var(--run-bg)}.mt.now time{color:var(--run);font-weight:700}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}',
@@ -2164,12 +2171,15 @@ function alk(){try{var v=JSON.parse(localStorage.getItem('tl-alf'));if(Array.isA
 var ALC=0;try{ALC=localStorage.getItem('tl-alc')==='1'?1:0}catch(e){}
 function alclosed(on){ALC=on?1:0;try{localStorage.setItem('tl-alc',ALC?'1':'0')}catch(e){}var t=d.querySelector('[data-alclosed]');if(t)t.setAttribute('aria-pressed',ALC?'true':'false');var box=d.querySelector('[data-alcbox]');if(!box)return;box.hidden=!ALC;if(!ALC||box.getAttribute('data-busy'))return;box.setAttribute('data-busy','1');if(!box.innerHTML)box.innerHTML='<p class="note alc-load">Loading…</p>';fetch(B+'/alerts-closed',{credentials:'same-origin',cache:'no-store',headers:kh({'Accept':'application/json'})}).then(function(r){return r.ok?r.json():null}).catch(function(){return null}).then(function(x){box.removeAttribute('data-busy');box.innerHTML=x&&x.html?x.html:'<p class="note">Could not load them right now.</p>'})}
 d.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('[data-alclosed]');if(t){e.preventDefault();e.stopPropagation();alclosed(!ALC)}});
-function alhead(){var hd=d.querySelector('[data-alhead]');if(!hd)return;var fb=null;d.querySelectorAll('[data-albar]').forEach(function(b){if(!hd.contains(b))fb=b});if(fb){hd.innerHTML='';hd.appendChild(fb)}var t=d.querySelector('[data-alclosed]');if(t)t.setAttribute('aria-pressed',ALC?'true':'false');var box=d.querySelector('[data-alcbox]');if(box&&ALC&&!box.innerHTML)alclosed(1)}
+var ALA=0;try{ALA=localStorage.getItem('tl-alack')==='1'?1:0}catch(e){}
+function alack(on){ALA=on?1:0;try{localStorage.setItem('tl-alack',ALA?'1':'0')}catch(e){}alapply()}
+d.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('[data-alack]');if(t){e.preventDefault();e.stopPropagation();alack(!ALA)}});
+function alhead(){var hd=d.querySelector('[data-alhead]');if(!hd)return;var fb=null;d.querySelectorAll('[data-albar]').forEach(function(b){if(!hd.contains(b))fb=b});if(fb){hd.innerHTML='';hd.appendChild(fb)}var t=d.querySelector('[data-alclosed]');if(t)t.setAttribute('aria-pressed',ALC?'true':'false');var ak=d.querySelector('[data-alack]');if(ak)ak.setAttribute('aria-pressed',ALA?'true':'false');var box=d.querySelector('[data-alcbox]');if(box&&ALC&&!box.innerHTML)alclosed(1)}
 function hslot(sec){var s=sec&&sec.querySelector('[data-hslot]');if(!s)return;var b=sec.querySelector('[data-sec-body] [data-tohead]');s.innerHTML='';if(b)s.appendChild(b)}
 d.querySelectorAll('[data-hslot]').forEach(function(s){hslot(s.closest('[data-sec]'))});
-function alapply(){alhead();var bar=d.querySelector('[data-albar]'),ul=d.querySelector('.alist');if(!ul)return;var off=alk();if(!off){try{off=JSON.parse(bar&&bar.getAttribute('data-def')||'[]')}catch(e){off=[]}}var o={};off.forEach(function(x){o[x]=1});if(bar)bar.querySelectorAll('[data-albf]').forEach(function(b){b.setAttribute('aria-pressed',o[b.getAttribute('data-albf')]?'false':'true')});var hid=0,vis=0,more=0;ul.querySelectorAll('.al').forEach(function(r){var ls=[];try{ls=JSON.parse(r.getAttribute('data-lbls')||'[]')}catch(e){}var h=ls.length?ls.some(function(l){return o[l]}):!!o[''];r.classList.toggle('lf-hide',h);if(h){hid++;r.classList.remove('al-more');var k=r.getAttribute('data-alert');if(k)delete ASEL[k]}else{vis++;var m=vis>12;r.classList.toggle('al-more',m);if(m)more++}});ul.classList.toggle('all',!!AMORE);var mb=d.querySelector('[data-amore]');if(mb){mb.hidden=!more;mb.setAttribute('aria-expanded',AMORE?'true':'false');mb.textContent=AMORE?'Show fewer':'Show '+more+' more'}var an=d.querySelector('[data-alnone]');if(an)an.hidden=!!vis;var hn=d.querySelector('[data-albh]');if(hn){hn.hidden=!hid;var n=hn.querySelector('[data-albh-n]');if(n)n.textContent=hid+' hidden'}aselUpdate()}
+function alapply(){alhead();var bar=d.querySelector('[data-albar]'),ul=d.querySelector('.alist');if(!ul)return;var off=alk();if(!off){try{off=JSON.parse(bar&&bar.getAttribute('data-def')||'[]')}catch(e){off=[]}}var o={};off.forEach(function(x){o[x]=1});if(bar)bar.querySelectorAll('[data-albf]').forEach(function(b){b.setAttribute('aria-pressed',o[b.getAttribute('data-albf')]?'false':'true')});var hid=0,vis=0,more=0;ul.querySelectorAll('.al').forEach(function(r){var ls=[];try{ls=JSON.parse(r.getAttribute('data-lbls')||'[]')}catch(e){}var h=(ALA&&r.classList.contains('acked'))||(ls.length?ls.some(function(l){return o[l]}):!!o['']);r.classList.toggle('lf-hide',h);if(h){hid++;r.classList.remove('al-more');var k=r.getAttribute('data-alert');if(k)delete ASEL[k]}else{vis++;var m=vis>12;r.classList.toggle('al-more',m);if(m)more++}});ul.classList.toggle('all',!!AMORE);var mb=d.querySelector('[data-amore]');if(mb){mb.hidden=!more;mb.setAttribute('aria-expanded',AMORE?'true':'false');mb.textContent=AMORE?'Show fewer':'Show '+more+' more'}var an=d.querySelector('[data-alnone]');if(an)an.hidden=!!vis;var hn=d.querySelector('[data-albh]');if(hn){hn.hidden=!hid;var n=hn.querySelector('[data-albh-n]');if(n)n.textContent=hid+' hidden'}aselUpdate()}
 function alsave(off){try{localStorage.setItem('tl-alf',JSON.stringify(off))}catch(e){}alapply()}
-d.addEventListener('click',function(e){var f=e.target.closest&&e.target.closest('[data-albf]');if(f){var bar=f.closest('[data-albar]'),off=[];bar.querySelectorAll('[data-albf]').forEach(function(b){var on=b.getAttribute('aria-pressed')==='true';if(b===f)on=!on;if(!on)off.push(b.getAttribute('data-albf'))});alsave(off);return}if(e.target.closest&&e.target.closest('[data-albf-all]')){alsave([]);return}if(e.target.closest&&e.target.closest('[data-amore]')){AMORE=AMORE?0:1;alapply()}});
+d.addEventListener('click',function(e){var f=e.target.closest&&e.target.closest('[data-albf]');if(f){var bar=f.closest('[data-albar]'),off=[];bar.querySelectorAll('[data-albf]').forEach(function(b){var on=b.getAttribute('aria-pressed')==='true';if(b===f)on=!on;if(!on)off.push(b.getAttribute('data-albf'))});alsave(off);return}if(e.target.closest&&e.target.closest('[data-albf-all]')){ALA=0;try{localStorage.setItem('tl-alack','0')}catch(e){}alsave([]);return}if(e.target.closest&&e.target.closest('[data-amore]')){AMORE=AMORE?0:1;alapply()}});
 alapply();
 var ASKI=${JSON.stringify({ ok: ICONS.check, bad: ICONS.cross })};
 function ask(o){return new Promise(function(res){var last=document.activeElement,ov=document.createElement('div');ov.className='ask';ov.innerHTML='<div class="ask-p" role="alertdialog" aria-modal="true" aria-labelledby="ask-t"><span class="ask-ic'+(o.danger?' bad':'')+'">'+(o.danger?ASKI.bad:ASKI.ok)+'</span><h3 id="ask-t"></h3><p></p><div class="ask-b"><button type="button" class="btn btn-secondary" data-ask="0"></button><button type="button" class="btn'+(o.danger?' ask-bad':'')+'" data-ask="1"></button></div></div>';ov.querySelector('h3').textContent=o.title;var tp=ov.querySelector('p');if(o.text)tp.textContent=o.text;else tp.remove();var bs=ov.querySelectorAll('[data-ask]');bs[0].textContent=o.cancel||'Cancel';bs[1].textContent=o.ok||'OK';var kd=function(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(false)}else if(e.key==='Tab'){e.preventDefault();(document.activeElement===bs[1]?bs[0]:bs[1]).focus()}};function done(v){document.removeEventListener('keydown',kd,true);ov.classList.add('out');setTimeout(function(){ov.remove();if(last&&last.focus){try{last.focus()}catch(e){}}},160);res(v)}ov.addEventListener('click',function(e){if(e.target===ov){done(false);return}var b=e.target.closest&&e.target.closest('[data-ask]');if(b)done(b.getAttribute('data-ask')==='1')});document.addEventListener('keydown',kd,true);document.body.appendChild(ov);bs[1].focus()})}

@@ -380,6 +380,15 @@ test('sections: links stay on their hosts, failures read plainly', () => {
   assert.ok(!offHost.includes('evil.example.com'), 'merge request links only on the GitLab host');
   assert.match(alertsSection({ data: { alerts: [], duty: [{ queue: 'On-call', who: 'Alice Example' }] } }, ctx), /No open alerts/);
   assert.match(oncallSection({ data: { alerts: [], duty: [{ queue: 'On-call', who: 'Alice Example' }] } }, ctx), /Alice Example/);
+  // Nobody on duty (the weekend): the next person of that queue, muted, with when they take over.
+  const weekend = { ...ctx, now: Date.parse('2026-12-13T10:00:00Z') };
+  const off = oncallSection({ data: { duty: [{ queue: 'Support', people: [] }], shifts: [{ queue: 'Support', shifts: [
+    { name: 'Dave Example', start: '2026-12-21T08:00:00Z', end: '2026-12-21T17:00:00Z' },
+    { name: 'Bob Example', start: '2026-12-15T08:00:00Z', end: '2026-12-15T17:00:00Z' },
+  ] }] } }, weekend);
+  assert.match(off, /<li class="duty-next">[\s\S]*?Bob Example[\s\S]*?Support · off-duty, next from Tue 15 Dec 08:00/);
+  assert.ok(!off.includes('Dave Example'));
+  assert.match(oncallSection({ data: { duty: [{ queue: 'Support', people: [] }], shifts: [{ queue: 'Support', shifts: [] }] } }, weekend), />Off-duty</);
   assert.match(meetingsSection({ data: [] }, ctx), /No more meetings/);
 });
 
@@ -1090,7 +1099,7 @@ test('an acknowledged alert offers Unacknowledge next to who acknowledged it, an
 test('when the label filter hides every alert, the card says so instead of looking empty', () => {
   const ctx = { host: GL, avatars: {}, now: Date.now(), timeZone: 'UTC', alertsHiddenLabels: ['team-a'] };
   const all = alertsSection({ data: { alerts: [{ id: 'a1', message: 'x', priority: 'P3', queue: 'On-Call', labels: ['team-a'] }] } }, ctx);
-  assert.match(all, /<p class="empty ok alnone" data-alnone>[\s\S]*?No open alerts outside the hidden labels/);
+  assert.match(all, /<p class="empty ok alnone" data-alnone>[\s\S]*?No open alerts outside the hidden ones/);
   assert.match(all, /1 hidden/);
   const some = alertsSection({ data: { alerts: [{ id: 'a1', message: 'x', priority: 'P3', labels: ['team-a'] }, { id: 'a2', message: 'y', priority: 'P3', labels: ['team-b'] }] } }, ctx);
   assert.match(some, /data-alnone hidden>/);
@@ -1110,6 +1119,9 @@ test('the Alerts header carries the label chips and a Closed & archived toggle; 
   const script = dashboardScript('/dashboard');
   assert.match(script, /B\+'\/alerts-closed'/);
   assert.match(script, /localStorage\.setItem\('tl-alc'/);
+  // Hide ACK'd: a header toggle, kept in localStorage, that hides the acknowledged rows like a switched-off label.
+  assert.match(script, /localStorage\.setItem\('tl-alack'/);
+  assert.match(script, /var h=\(ALA&&r\.classList\.contains\('acked'\)\)\|\|/);
 });
 
 test('alert rows show the assignees as photos (names on hover, at most three), the panel names them', () => {

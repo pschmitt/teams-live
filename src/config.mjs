@@ -252,7 +252,7 @@ export function loadConfig(configPath) {
     notify_merged: notify.merged,
     notify_closed: notify.closed,
     max_watch_duration_seconds: Number(
-      fileConfig.gitlab?.max_watch_duration_seconds ?? process.env.TEAMS_MAX_WATCH_DURATION ?? 7200
+      fileConfig.gitlab?.max_watch_duration_seconds ?? process.env.TEAMS_MAX_WATCH_DURATION ?? 86400
     ),
     history_max_age_minutes: Number(
       fileConfig.gitlab?.history_max_age_minutes ?? process.env.TEAMS_GITLAB_HISTORY_MAX_AGE_MINUTES ?? 10

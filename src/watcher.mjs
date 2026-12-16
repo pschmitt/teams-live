@@ -1060,7 +1060,7 @@ export class MergeRequestWatcher {
     this.jiraIssueDenials = new Map();
     this.historyLimit = config.gitlab.history_limit || 50;
     this.historyMaxAgeMinutes = config.gitlab?.history_max_age_minutes ?? 10;
-    this.maxWatchDurationMs = (config.gitlab?.max_watch_duration_seconds ?? 7200) * 1000;
+    this.maxWatchDurationMs = (config.gitlab?.max_watch_duration_seconds ?? 86400) * 1000;
 
     this.watchedConversations = new Set();
     this.conversationMeta = new Map();

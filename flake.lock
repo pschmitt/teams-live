@@ -10,11 +10,11 @@
         "rbw": "rbw"
       },
       "locked": {
-        "lastModified": 1798157549,
-        "narHash": "sha256-5SZg6c4cwcDgPMGOvGbZDPW0ZFvSzsGdLLvVDpxd9Ug=",
+        "lastModified": 1798276011,
+        "narHash": "sha256-bZ5mcgix8CKXurW0eTix9WWI6XCP0oMM71+aCaAk34c=",
         "owner": "pschmitt",
         "repo": "browser-daemon",
-        "rev": "53b8dee5d85e843729509db354030be4c97ba2be",
+        "rev": "76a961f2f16fdf9b71ccb6e9e3b3bec8091a0590",
         "type": "github"
       },
       "original": {
@@ -150,11 +150,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798112426,
-        "narHash": "sha256-lpLzG1ImBUfxE05aVwyVQH783ELjE9K0TKhbE4HdseM=",
+        "lastModified": 1798231606,
+        "narHash": "sha256-OU3wHaa7epOxeH6Z369sSPKfwqWz44lvxHZGiZ47djg=",
         "owner": "pschmitt",
         "repo": "rbw",
-        "rev": "cc70c2f20dd3da0b1d9cdeed0b01de5bbdbefec4",
+        "rev": "bfa6f3a066d8da46322e5fb5981ffa86db9b013f",
         "type": "github"
       },
       "original": {

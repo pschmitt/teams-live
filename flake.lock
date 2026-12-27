@@ -10,11 +10,11 @@
         "rbw": "rbw"
       },
       "locked": {
-        "lastModified": 1798369171,
-        "narHash": "sha256-sxaJyCDzsUcpmA+dRkkR87Mh1iGO7S07s0dZOYEwvsw=",
+        "lastModified": 1798379504,
+        "narHash": "sha256-HO1L6pcJEJuwVToybQCHjLkEsNkLy1muhB3iR++GDSA=",
         "owner": "pschmitt",
         "repo": "browser-daemon",
-        "rev": "c9105ec7440e63fd61e7d6c1b6f26bbf1762a6d6",
+        "rev": "51ceaca9e17563a4754a0dc28d0966f72f74743e",
         "type": "github"
       },
       "original": {
